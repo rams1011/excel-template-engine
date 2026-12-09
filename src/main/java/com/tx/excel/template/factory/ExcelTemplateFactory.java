@@ -1,6 +1,7 @@
 package com.tx.excel.template.factory;
 
 import com.tx.excel.template.exception.ExcelTemplateException;
+import com.tx.excel.template.io.AtomicFiles;
 import com.tx.excel.template.poi.ExcelCellFormats;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -27,16 +28,14 @@ public final class ExcelTemplateFactory {
     private ExcelTemplateFactory() {
     }
 
+    /** Writes the template; {@code template} only changes on success, and it may be {@code sample} itself. */
     public static void writeTemplate(Path sample, Path template, ExcelTemplateLayout layout) {
         try {
-            Path parent = template.toAbsolutePath().getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            try (InputStream in = Files.newInputStream(sample);
-                 OutputStream out = Files.newOutputStream(template)) {
-                writeTemplate(in, out, layout);
-            }
+            AtomicFiles.write(template, out -> {
+                try (InputStream in = Files.newInputStream(sample)) {
+                    writeTemplate(in, out, layout);
+                }
+            });
         } catch (IOException exception) {
             throw new ExcelTemplateException("Failed to write Excel template from " + sample, exception);
         }

@@ -1,12 +1,11 @@
 package com.tx.excel.template.block;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Parsed region between an open marker row and its matching close row. {@link #bodyStart()} through
- * {@link #bodyEnd()} are the template rows duplicated or removed during expansion; nested blocks
- * are stored in {@link #children()}.
+ * {@link #bodyEnd()} are the template rows repeated or dropped during expansion; nested blocks are
+ * stored in {@link #children()}, top to bottom.
  */
 final class TemplateBlock {
 
@@ -76,19 +75,4 @@ final class TemplateBlock {
         return closeRow - 1;
     }
 
-    int bodyHeight() {
-        return Math.max(0, closeRow - openRow - 1);
-    }
-
-    TemplateBlock shifted(int rowOffset) {
-        if (rowOffset == 0) {
-            return this;
-        }
-        List<TemplateBlock> shifted = new ArrayList<>(children.size());
-        for (TemplateBlock child : children) {
-            shifted.add(child.shifted(rowOffset));
-        }
-        return new TemplateBlock(type, path, openRow + rowOffset, openColumn,
-                closeRow + rowOffset, closeColumn, shifted);
-    }
 }
