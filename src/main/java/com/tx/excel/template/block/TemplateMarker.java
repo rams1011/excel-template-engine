@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 public record TemplateMarker(Kind kind, String path, int row, int column) {
 
     private static final Pattern OPEN = Pattern.compile(
-            "^\\{\\{\\s*#(each|if)\\s+([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)\\s*}}$");
+            "^\\{\\{\\s*#(each|if)\\s+((?:@root\\.)?[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)\\s*}}$");
     private static final Pattern CLOSE = Pattern.compile("^\\{\\{\\s*/(each|if)\\s*}}$");
 
     public enum Kind {

@@ -3,16 +3,18 @@ package com.tx.excel.template;
 import com.tx.excel.template.block.TemplateBlockExpander;
 import com.tx.excel.template.data.ExcelTemplateData;
 import com.tx.excel.template.exception.ExcelTemplateException;
+import com.tx.excel.template.io.AtomicFiles;
 import com.tx.excel.template.poi.PlaceholderRenderer;
 import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.Footer;
-import org.apache.poi.ss.usermodel.Header;
-import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Date1904Support;
+import org.apache.poi.ss.usermodel.HeaderFooter;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
-import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTHeaderFooter;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTWorksheet;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -20,13 +22,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.regex.Matcher;
 
 /**
- * Fills an .xlsx template from a {@link Map}.
+ * Fills an .xlsx template from data: a {@link Map}, a record or a JavaBean. Lists in it may be
+ * collections, arrays, streams or JDBC {@link java.sql.ResultSet}s (see the README).
  *
  * <p>Scalar placeholders use {@code {{key}}} or {@code {{nested.key}}}. Visible block markers
  * {@code {{#each path}}} / {@code {{/each}}} and {@code {{#if path}}} / {@code {{/if}}} expand
@@ -39,40 +38,65 @@ public final class ExcelTemplateEngine {
     private ExcelTemplateEngine() {
     }
 
-    /** Renders {@code template} to {@code output}, creating parent directories if needed. */
-    public static void render(Path template, Path output, Map<String, ?> data) {
+    /**
+     * Renders {@code template} to {@code output}, creating parent directories if needed. {@code output}
+     * only changes once rendering succeeded, and it may be the template itself.
+     */
+    public static void render(Path template, Path output, Object data) {
+        render(template, output, data, ExcelTemplateOptions.defaults());
+    }
+
+    /** As {@link #render(Path, Path, Map)}, with {@code options} (for example strict mode). */
+    public static void render(Path template, Path output, Object data, ExcelTemplateOptions options) {
         if (template == null || output == null) {
             throw new ExcelTemplateException("Excel template and output paths are required");
         }
         try {
-            Path parent = output.toAbsolutePath().getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            try (InputStream in = Files.newInputStream(template);
-                 OutputStream out = Files.newOutputStream(output)) {
-                render(in, out, data);
-            }
+            AtomicFiles.write(output, out -> {
+                try (InputStream in = Files.newInputStream(template)) {
+                    render(in, out, data, options);
+                }
+            });
         } catch (IOException exception) {
             throw new ExcelTemplateException("Failed to render Excel template: " + template, exception);
         }
     }
 
-    public static byte[] render(InputStream template, Map<String, ?> data) {
+    public static byte[] render(InputStream template, Object data) {
+        return render(template, data, ExcelTemplateOptions.defaults());
+    }
+
+    public static byte[] render(InputStream template, Object data, ExcelTemplateOptions options) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        render(template, out, data);
+        render(template, out, data, options);
         return out.toByteArray();
     }
 
-    public static void render(InputStream template, OutputStream output, Map<String, ?> data) {
+    public static void render(InputStream template, OutputStream output, Object data) {
+        render(template, output, data, ExcelTemplateOptions.defaults());
+    }
+
+    /**
+     * Renders {@code template} into {@code output}. In strict mode a
+     * {@link com.tx.excel.template.exception.MissingTemplateDataException} is thrown before anything is
+     * written to {@code output}.
+     */
+    public static void render(InputStream template, OutputStream output, Object data,
+                              ExcelTemplateOptions options) {
         if (template == null || output == null) {
             throw new ExcelTemplateException("Excel template and output streams are required");
         }
-        ExcelTemplateData context = new ExcelTemplateData(data);
+        boolean strict = options != null && options.strict();
+        ExcelTemplateData context = new ExcelTemplateData(data, strict,
+                options == null ? ExcelTemplateOptions.defaults().dates() : options.dates());
         try (Workbook workbook = WorkbookFactory.create(template)) {
+            context.dates().use1904(workbook instanceof Date1904Support dated && dated.isDate1904());
             for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
                 fillSheet(workbook.getSheetAt(i), context);
             }
+            context.checkNoneMissing();
+            // Cached formula results still come from the template; make Excel recalculate on open.
+            workbook.setForceFormulaRecalculation(true);
             workbook.write(output);
         } catch (IOException exception) {
             throw new ExcelTemplateException("Failed to render Excel template", exception);
@@ -80,121 +104,74 @@ public final class ExcelTemplateEngine {
     }
 
     /**
-     * Reads cell text for tests and diagnostics (formulas return the formula string).
+     * Reads cell text for tests and diagnostics: text as is, formulas as the formula string, other values
+     * as Excel displays them; {@code null} for a blank cell.
      */
     public static String cellText(Cell cell) {
-        return PlaceholderRenderer.cellText(cell);
+        String text = PlaceholderRenderer.cellText(cell);
+        if (text != null || cell == null) {
+            return text;
+        }
+        // A new formatter per call: DataFormatter is not thread-safe, so it must not be shared.
+        String formatted = new DataFormatter().formatCellValue(cell);
+        return formatted.isEmpty() ? null : formatted;
     }
 
     /**
-     * Per-sheet pipeline: print areas first, then row blocks (which insert/delete rows), then simple
-     * list tables (bottom-up so row indices stay valid), finally scalar placeholders on every row.
+     * Per-sheet pipeline: print header and footer, then the rows. The block expander lays out lists,
+     * {@code #each} and {@code #if} in one pass and fills every placeholder, each row exactly once with its
+     * own data (so text inside data values is never treated as a placeholder).
      */
     private static void fillSheet(Sheet sheet, ExcelTemplateData data) {
+        data.onSheet(sheet.getSheetName());
+        data.at(-1, -1);
         replaceHeaderFooter(sheet, data);
         TemplateBlockExpander.expand(sheet, data);
-        List<TableRow> tables = findTableRows(sheet, data);
-        for (int i = tables.size() - 1; i >= 0; i--) {
-            expandTable(sheet, tables.get(i), data);
-        }
-        for (Row row : sheet) {
-            PlaceholderRenderer.fillRow(row, data);
-        }
     }
 
+    /**
+     * Print headers and footers. For .xlsx the placeholders are replaced in Excel's raw text, where the
+     * {@code &L}/{@code &C}/{@code &R} section codes live: POI's left/center/right accessors split that text
+     * naively and would mistake an escaped {@code &&R} in a value for the start of the right section.
+     */
     private static void replaceHeaderFooter(Sheet sheet, ExcelTemplateData data) {
-        replaceHeader(sheet.getHeader(), data);
-        replaceFooter(sheet.getFooter(), data);
-        // XSSF supports alternate first/even page header and footer sections.
         if (sheet instanceof XSSFSheet xssf) {
-            replaceHeader(xssf.getEvenHeader(), data);
-            replaceHeader(xssf.getFirstHeader(), data);
-            replaceFooter(xssf.getEvenFooter(), data);
-            replaceFooter(xssf.getFirstFooter(), data);
-        }
-    }
-
-    private static void replaceHeader(Header header, ExcelTemplateData data) {
-        if (header == null) {
+            CTWorksheet worksheet = xssf.getCTWorksheet();
+            if (!worksheet.isSetHeaderFooter()) {
+                return;
+            }
+            CTHeaderFooter text = worksheet.getHeaderFooter();
+            if (text.isSetOddHeader()) {
+                text.setOddHeader(PlaceholderRenderer.replaceInHeaderFooter(text.getOddHeader(), data));
+            }
+            if (text.isSetOddFooter()) {
+                text.setOddFooter(PlaceholderRenderer.replaceInHeaderFooter(text.getOddFooter(), data));
+            }
+            if (text.isSetEvenHeader()) {
+                text.setEvenHeader(PlaceholderRenderer.replaceInHeaderFooter(text.getEvenHeader(), data));
+            }
+            if (text.isSetEvenFooter()) {
+                text.setEvenFooter(PlaceholderRenderer.replaceInHeaderFooter(text.getEvenFooter(), data));
+            }
+            if (text.isSetFirstHeader()) {
+                text.setFirstHeader(PlaceholderRenderer.replaceInHeaderFooter(text.getFirstHeader(), data));
+            }
+            if (text.isSetFirstFooter()) {
+                text.setFirstFooter(PlaceholderRenderer.replaceInHeaderFooter(text.getFirstFooter(), data));
+            }
             return;
         }
-        header.setLeft(PlaceholderRenderer.replace(header.getLeft(), data));
-        header.setCenter(PlaceholderRenderer.replace(header.getCenter(), data));
-        header.setRight(PlaceholderRenderer.replace(header.getRight(), data));
+        // .xls: best effort through POI's sections.
+        replaceSections(sheet.getHeader(), data);
+        replaceSections(sheet.getFooter(), data);
     }
 
-    private static void replaceFooter(Footer footer, ExcelTemplateData data) {
-        if (footer == null) {
+    private static void replaceSections(HeaderFooter text, ExcelTemplateData data) {
+        if (text == null) {
             return;
         }
-        footer.setLeft(PlaceholderRenderer.replace(footer.getLeft(), data));
-        footer.setCenter(PlaceholderRenderer.replace(footer.getCenter(), data));
-        footer.setRight(PlaceholderRenderer.replace(footer.getRight(), data));
-    }
-
-    private static List<TableRow> findTableRows(Sheet sheet, ExcelTemplateData data) {
-        List<TableRow> tables = new ArrayList<>();
-        for (Row row : sheet) {
-            String listKey = tableKey(row, data);
-            if (listKey != null) {
-                tables.add(new TableRow(row.getRowNum(), listKey));
-            }
-        }
-        return tables;
-    }
-
-    /** Detects a one-row table prototype: first placeholder whose root key is a list in {@code data}. */
-    private static String tableKey(Row row, ExcelTemplateData data) {
-        if (TemplateBlockExpander.rowHasBlockMarker(row)) {
-            return null;
-        }
-        for (Cell cell : row) {
-            String text = PlaceholderRenderer.cellText(cell);
-            if (text == null) {
-                continue;
-            }
-            Matcher matcher = PlaceholderPatterns.SCALAR.matcher(text);
-            while (matcher.find()) {
-                String key = data.tableKey(matcher.group(1));
-                if (key != null) {
-                    return key;
-                }
-            }
-        }
-        return null;
-    }
-
-    /** Duplicates the prototype row for each list element, then fills each copy with that item's context. */
-    private static void expandTable(Sheet sheet, TableRow table, ExcelTemplateData data) {
-        List<?> items = data.tableRows(table.listKey);
-        Row prototype = sheet.getRow(table.rowIndex);
-        if (prototype == null) {
-            return;
-        }
-        if (items.isEmpty()) {
-            PlaceholderRenderer.fillRow(prototype, data.forTableRow(table.listKey, Map.of()));
-            return;
-        }
-        int extra = items.size() - 1;
-        if (extra > 0) {
-            int last = sheet.getLastRowNum();
-            if (table.rowIndex < last) {
-                sheet.shiftRows(table.rowIndex + 1, last, extra, true, false);
-            }
-            List<CellRangeAddress> merges = PlaceholderRenderer.rowMerges(sheet, table.rowIndex);
-            for (int i = 1; i < items.size(); i++) {
-                int dest = table.rowIndex + i;
-                PlaceholderRenderer.copyRow(sheet, prototype, dest);
-                PlaceholderRenderer.copyMerges(sheet, merges, dest);
-            }
-        }
-        for (int i = 0; i < items.size(); i++) {
-            Row row = sheet.getRow(table.rowIndex + i);
-            PlaceholderRenderer.fillRow(row, data.forTableRow(table.listKey, items.get(i)));
-        }
-    }
-
-    /** Simple table: one template row bound to a top-level list key. */
-    private record TableRow(int rowIndex, String listKey) {
+        text.setLeft(PlaceholderRenderer.replaceInHeaderFooter(text.getLeft(), data));
+        text.setCenter(PlaceholderRenderer.replaceInHeaderFooter(text.getCenter(), data));
+        text.setRight(PlaceholderRenderer.replaceInHeaderFooter(text.getRight(), data));
     }
 }

@@ -5,10 +5,11 @@ import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.DateUtil;
 
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.util.Date;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.RoundingMode;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Infers how to write a Java value into an existing styled cell (text vs date vs numeric).
@@ -55,48 +56,84 @@ public final class ExcelCellFormats {
         return format.contains("0") || format.contains("#");
     }
 
-    public static String stringify(Object value) {
-        if (value == null) {
-            return "";
-        }
-        if (value instanceof Date date) {
-            return DateUtil.getExcelDate(date) + "";
+    /** {@link String#valueOf}, except decimals are written out in full ({@code 1000}, never {@code 1E+3}). */
+    public static String plainText(Object value) {
+        if (value instanceof BigDecimal decimal) {
+            return decimal.toPlainString();
         }
         return String.valueOf(value);
     }
 
-    public static Date toDate(Object value) {
-        if (value instanceof Date date) {
-            return date;
+    /** Excel stores numbers with 15 significant digits; a longer whole-number part would be rounded. */
+    private static final int EXCEL_DIGITS = 15;
+
+    /**
+     * True for an exact number (integer types, {@link BigInteger}, {@link BigDecimal}, or numeric text)
+     * whose whole-number part has more than 15 digits: Excel cannot hold it as a number without changing
+     * its digits ({@code 1234567890123456789} would become {@code 1234567890123456768}), so it is written as
+     * text. Extra fractional digits are not counted; Excel rounds those the same way when you type them.
+     */
+    public static boolean exceedsExcelPrecision(Object value) {
+        // Cheap cases first: this runs for every value written into a whole-cell placeholder.
+        if (value instanceof Integer || value instanceof Short || value instanceof Byte
+                || value instanceof AtomicInteger) {
+            return false;
         }
-        if (value instanceof LocalDate date) {
-            return Date.from(date.atStartOfDay(ZoneId.systemDefault()).toInstant());
+        if (value instanceof Long || value instanceof AtomicLong) {
+            long number = ((Number) value).longValue();
+            return number >= FIRST_16_DIGIT || number <= -FIRST_16_DIGIT;
         }
-        if (value instanceof LocalDateTime dateTime) {
-            return Date.from(dateTime.atZone(ZoneId.systemDefault()).toInstant());
+        BigDecimal exact = null;
+        if (value instanceof BigDecimal decimal) {
+            exact = decimal;
+        } else if (value instanceof BigInteger integer) {
+            exact = new BigDecimal(integer);
+        } else if (value instanceof String text && text.length() > EXCEL_DIGITS && looksNumeric(text)) {
+            exact = parseNumber(text);
         }
-        if (value instanceof Number number) {
-            return DateUtil.getJavaDate(number.doubleValue());
+        if (exact == null) {
+            return false;
         }
-        return null;
+        BigDecimal whole = exact.abs().setScale(0, RoundingMode.DOWN);
+        return whole.signum() != 0 && whole.precision() > EXCEL_DIGITS;
     }
 
+    private static final long FIRST_16_DIGIT = 1_000_000_000_000_000L;
+
+    /** Only characters a number can contain, so names and addresses skip the (throwing) parse. */
+    private static boolean looksNumeric(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if ((c < '0' || c > '9') && c != '.' && c != ',' && c != '-' && c != '+' && c != '$' && c != ' '
+                    && c != 'E' && c != 'e') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The number for a numeric-formatted cell, or {@code null} when {@code value} is not one. */
     public static Double toNumber(Object value) {
         if (value instanceof Number number) {
             return number.doubleValue();
         }
         if (value instanceof String text) {
-            String cleaned = text.trim().replace("$", "").replace(",", "");
-            if (cleaned.isEmpty()) {
-                return null;
-            }
-            try {
-                return Double.valueOf(cleaned);
-            } catch (NumberFormatException ignored) {
-                return null;
-            }
+            BigDecimal number = parseNumber(text);
+            return number == null ? null : number.doubleValue();
         }
         return null;
+    }
+
+    private static BigDecimal parseNumber(String text) {
+        String cleaned = text.trim().replace("$", "").replace(",", "");
+        if (cleaned.isEmpty()) {
+            return null;
+        }
+        try {
+            return new BigDecimal(cleaned);
+        } catch (NumberFormatException notANumber) {
+            return null;
+        }
     }
 
     /** Reads cell content for {@link com.tx.excel.template.factory.ExcelTemplateFactory} sample extraction. */
