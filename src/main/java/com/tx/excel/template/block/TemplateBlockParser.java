@@ -74,13 +74,13 @@ final class TemplateBlockParser {
                 throw new ExcelTemplateException("Unexpected " + closerLabel(marker) + " at " + cellName(marker));
             }
             Frame frame = stack.pop();
-            if (frame.marker.isEach() != marker.isEach()) {
+            if (!frame.marker.word().equals(marker.word())) {
                 throw new ExcelTemplateException(
                         "Unbalanced " + openerLabel(frame.marker) + " at " + cellName(frame.marker)
                                 + " closed by " + closerLabel(marker) + " at " + cellName(marker));
             }
             TemplateBlock block = new TemplateBlock(
-                    frame.marker.isEach() ? TemplateBlock.Type.EACH : TemplateBlock.Type.IF,
+                    TemplateBlock.Type.valueOf(frame.marker.word().toUpperCase(java.util.Locale.ROOT)),
                     frame.marker.path(),
                     frame.marker.row(),
                     frame.marker.column(),
@@ -101,11 +101,11 @@ final class TemplateBlockParser {
     }
 
     private static String openerLabel(TemplateMarker marker) {
-        return marker.isEach() ? "{{#each}}" : "{{#if}}";
+        return "{{#" + marker.word() + "}}";
     }
 
     private static String closerLabel(TemplateMarker marker) {
-        return marker.isEach() ? "{{/each}}" : "{{/if}}";
+        return "{{/" + marker.word() + "}}";
     }
 
     private static String cellName(TemplateMarker marker) {

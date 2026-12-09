@@ -11,7 +11,9 @@ final class TemplateBlock {
 
     enum Type {
         EACH,
-        IF
+        IF,
+        /** Rows shown only when the value is false, empty or missing. */
+        UNLESS
     }
 
     private final Type type;

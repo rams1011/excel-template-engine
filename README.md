@@ -1,6 +1,6 @@
 # Excel Template Engine
 
-Fill **`.xlsx`** report templates from a Java **`Map<String, ?>`**. Put **`{{placeholders}}`** in cells (and in Excel print headers/footers); pass lists to repeat table rows or use **`{{#each}}` / `{{#if}}`** blocks for multi-row sections.
+Fill **`.xlsx`** report templates from a Java **`Map<String, ?>`**. Put **`{{placeholders}}`** in cells (and in Excel print headers/footers); pass lists to repeat table rows or use **`{{#each}}` / `{{#if}}` / `{{#unless}}`** blocks for multi-row sections.
 
 Requires **Java 17**. Uses Apache POI internally—you do not need POI on the classpath unless you also manipulate workbooks yourself.
 
@@ -158,7 +158,7 @@ The `MissingTemplateDataException` lists every missing key with the first templa
 
 That row is copied once per list item. An **empty list** clears placeholders on the prototype row but keeps the row.
 
-### Row blocks (`#each` / `#if`)
+### Row blocks (`#each` / `#if` / `#unless`)
 
 For several rows per item or optional sections, put markers in **their own cells** (one marker per cell, exact spelling):
 
@@ -181,6 +181,19 @@ Inside `#each`, a placeholder is looked up in this order:
 Marker rows are removed in the output.
 
 **`#if` is true when:** value is non-null; boolean `true`; non-zero number; non-empty list; non-empty string (not `false` or `0`).
+
+**`{{#unless path}}` … `{{/unless}}`** is the opposite: its rows appear only when `#if` would hide them, i.e. the value is `false`, `0`, empty, blank, `null` or missing. Typical use, a message for an empty section:
+
+```
+{{#each surcharge}}
+{{surcharge.CO_CODE}} | SURCHARGE | {{surcharge.SURCHARGE_AMT}}
+{{/each}}
+{{#unless surcharge}}
+No surcharges for this period
+{{/unless}}
+```
+
+It also works per item inside `#each` (`{{#unless people.email}}(no email on file){{/unless}}` on its own rows). Close it with `{{/unless}}`; closing with `{{/if}}` is an error.
 
 ### Print header and footer
 
@@ -216,7 +229,7 @@ You can also **`extractData(sample, layout)`** to pull a map from the sample (us
 ## Limitations
 
 - **`.xlsx` only.** An `.xls` template is rejected when it uses lists, `#each` or `#if`.
-- **`#each` / `#if` markers** must be the entire cell contents (after trim).
+- **`#each` / `#if` / `#unless` markers** must be the entire cell contents (after trim).
 - Rows, merged cells, conditional formatting ranges and cell comments follow the layout. **Data validation ranges, pictures, charts, Excel tables and page breaks do not move**, and absolute references inside conditional-formatting rules are not adjusted.
 - The whole workbook is held in memory (POI XSSF). As a guide, 200,000 rows × 10 columns render in about 30 seconds.
 - Text inside data values is written as-is: a value of `{{secret}}` is not treated as a placeholder.
