@@ -80,7 +80,8 @@ final class RowPlan {
             for (int i = 0; i < items.size(); i++) {
                 body(block, data.forTableRow(block.path(), items.get(i)), append(path, new Frame(block, i)));
             }
-        } else if (data.isTruthy(block.path())) {
+        } else if (data.isTruthy(block.path()) == (block.type() == TemplateBlock.Type.IF)) {
+            // #if shows its rows for a true value, #unless for a false, empty or missing one.
             body(block, data, append(path, new Frame(block, 0)));
         }
     }
