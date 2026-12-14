@@ -1,9 +1,10 @@
-# Excel Template Engine
+# Template Engine
 
-Design a report in Excel, put `{{placeholders}}` where the data goes, and fill it from Java. Your fonts, borders, number formats and formulas stay as you designed them.
+Design a report in Excel, put `{{placeholders}}` where the data goes, and fill it from Java. Your fonts, borders, number formats and formulas stay as you designed them. CSV files work the same way, from a text template with the same placeholders.
 
 ```java
 ExcelTemplateEngine.render(Path.of("sales-template.xlsx"), Path.of("sales.xlsx"), data);
+CsvTemplateEngine.render(Path.of("sales.csv.tmpl"), Path.of("sales.csv"), data, CsvTemplateOptions.defaults());
 ```
 
 **The journey**
@@ -14,6 +15,7 @@ ExcelTemplateEngine.render(Path.of("sales-template.xlsx"), Path.of("sales.xlsx")
 4. [Supply the data](#4-supply-the-data): maps, records, beans, database queries
 5. [Generate the file](#5-generate-the-file): files, streams, options
 6. [Catch mistakes before release](#6-catch-mistakes-before-release): strict mode, testing a template
+7. [CSV templates](#7-csv-templates): the same placeholders, line by line
 
 **Look things up:** [Recipes](#recipes) · [Template from a filled sample](#create-a-template-from-a-filled-sample) · [Syntax cheat sheet](#syntax-cheat-sheet) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [API](#api)
 
@@ -31,8 +33,8 @@ Then add it to your project. Apache POI comes with it.
 
 ```xml
 <dependency>
-    <groupId>com.tx.excel</groupId>
-    <artifactId>excel-template-engine</artifactId>
+    <groupId>com.tx.template</groupId>
+    <artifactId>template-engine</artifactId>
     <version>1.0.0-SNAPSHOT</version>
 </dependency>
 ```
@@ -55,7 +57,7 @@ Row 5 is the only table row you design. It repeats once per item.
 **Step 2: fill it.**
 
 ```java
-import com.tx.excel.template.ExcelTemplateEngine;
+import com.tx.template.excel.ExcelTemplateEngine;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -413,6 +415,74 @@ void salesTemplateMatchesItsData() throws Exception {
 
 `cellText` returns a cell as displayed, or the formula itself for a formula cell. To check a formula's result, use POI's `FormulaEvaluator`.
 
+## 7. CSV templates
+
+A CSV template is the file as it should look, typed in a text editor, with placeholders where the values go. Save it as UTF-8, for example `sales.csv.tmpl`.
+
+```text
+H,SALES,{{period}},{{created:yyyyMMddHHmmss}}
+Item,Quantity,Price
+{{#each items}}
+D,{{name}},{{qty}},{{price:0.00}}
+{{/each}}
+T,{{totals.count}},{{totals.amount:#,##0.00}}
+```
+
+```java
+CsvTemplateEngine.render(Path.of("sales.csv.tmpl"), Path.of("sales.csv"), data, CsvTemplateOptions.defaults());
+```
+
+gives
+
+```text
+H,SALES,Sep 2026,20261001093000
+Item,Quantity,Price
+D,Laptop,2,700.00
+D,"Mouse, wireless",5,20.50
+T,2,"1,502.50"
+```
+
+The data is the same as for Excel ([section 4](#4-supply-the-data)), and so are the names: `{{name}}`, `{{a.b}}`, `{{@root.name}}`, `{{#each}}`, `{{#if}}` and `{{#unless}}`, with a line in the place of a row.
+
+| In the template | Gives |
+|---|---|
+| `{{name}}` | the value; `null` gives an empty field |
+| `{{name:0.00}}`, `{{name:#,##0.00}}` | a number in that format, rounded half up |
+| `{{name:yyyyMMdd}}`, `{{name:MM/dd/yyyy}}` | a date in that Java format |
+| a line with `{{list.field}}` | the line once per item, and no line for an empty list |
+| `{{#each list}}` ... `{{/each}}` on lines of their own | the lines between once per item; inside, `{{field}}` is the item's |
+| `{{#if x}}`, `{{#unless x}}` ... `{{/if}}`, `{{/unless}}` | the lines between when `x` is (not) true or empty |
+| any other text | as it is, quotes included |
+
+**What differs from Excel:**
+
+- **A placeholder must be a whole field**, without other text or quotes around it. Values are quoted when they hold the delimiter, a quote or a line break, so they never break the file.
+- **Formats go in the placeholder**, as there are no cells to format. Without one, numbers are written in full (never `1.2E7`) and dates with the [text formats](#options).
+- **An empty list writes no line**, where Excel keeps a blank row.
+- **Text starting with `=`, `+`, `-` or `@` gets a `'` first**, so that a spreadsheet shows it rather than running it as a formula. Numbers are never changed. Turn this off with `protectFormulas(false)`.
+- **Mistakes in the template are found before anything is written**, all at once, with their lines: `TemplateSyntaxException.problems()`. To check a template without data, use `CsvTemplate.parse(text, ',').problems()`; `uses()` lists every name it uses, to compare with the data you will give.
+
+**Options**
+
+```java
+CsvTemplateOptions options = CsvTemplateOptions.defaults()
+        .delimiter(';')
+        .charset(Charset.forName("windows-1252"))
+        .lineSeparator("\n")
+        .strict(true);
+```
+
+| Option | Controls | Default |
+|---|---|---|
+| `delimiter` | the character between fields: `,` `;` `\|` or `\t` | `,` |
+| `charset` | the file's character set; a value it can't hold fails the render | UTF-8 |
+| `bom` | a byte order mark first, so Excel reads UTF-8 correctly; Unicode charsets only | `false` |
+| `lineSeparator` | `"\r\n"` or `"\n"` | `"\r\n"` (RFC 4180) |
+| `protectFormulas` | the `'` before text that looks like a formula | `true` |
+| `strict`, `zone`, `textFormats` | as for [Excel](#options) | |
+
+In strict mode the missing names are reported after the lines were written to the stream. Render to a `Path`, which is only replaced on success, or discard the stream.
+
 ---
 
 ## Recipes
@@ -489,10 +559,13 @@ Table field names come from the headings: *Policy Number* becomes `{{items.polic
 | `{{#if x}}` … `{{/if}}` | shows the rows when `x` is true or not empty | alone in a cell, on its own row |
 | `{{#unless x}}` … `{{/unless}}` | shows the rows when `x` is false, empty or missing | alone in a cell, on its own row |
 | `{{@root.name}}` | reads the top-level data from inside a list | anywhere a name is allowed |
+| `{{name:format}}` | a number or date in that format | CSV templates only |
+
+In a [CSV template](#7-csv-templates), read "line" for "row" and "on its own line" for "alone in a cell".
 
 ## Troubleshooting
 
-Template errors are thrown as `ExcelTemplateException` (unchecked), with the cell where there is one.
+Template errors are thrown as `TemplateException` (unchecked), with the cell or line where there is one. Mistakes in the template itself, whatever the data, are a `TemplateSyntaxException`: unclosed or overlapping blocks, and in CSV templates every mistake its `problems()` lists.
 
 | What you see | Cause and fix |
 |---|---|
@@ -515,18 +588,24 @@ Template errors are thrown as `ExcelTemplateException` (unchecked), with the cel
 - **Only rows repeat**, not columns or sheets.
 - **Some things don't move with the rows:** data validation, pictures, charts, Excel tables (*Insert → Table*) and page breaks. Place them above the repeating rows or on another sheet. Merged cells, conditional formatting ranges and comments do move, but absolute references inside conditional formatting rules aren't adjusted.
 - **Placeholders aren't filled** in sheet names, comments, text boxes, charts or link addresses.
+- **CSV:** a field can't go over several lines in the template (a value can), and the template is read as UTF-8.
 - **The whole workbook is held in memory.** As a guide, 200,000 rows × 10 columns take about 30 seconds. Excel's limit is 1,048,576 rows per sheet; a render that needs more fails with an `IllegalStateException`.
 
 ## API
 
 | Class | Package | Use |
 |---|---|---|
-| `ExcelTemplateEngine` | `com.tx.excel.template` | `render(...)` fills a template; `cellText(...)` helps in tests |
-| `ExcelTemplateOptions` | `com.tx.excel.template` | settings for a render |
-| `ExcelTemplateFactory`, `ExcelTemplateLayout` | `com.tx.excel.template.factory` | create a template, or read data, from a filled sample |
-| `ExcelTemplateException` | `com.tx.excel.template.exception` | template and file errors |
-| `MissingTemplateDataException` | `com.tx.excel.template.exception` | strict mode: the missing names and their cells |
+| `ExcelTemplateEngine` | `com.tx.template.excel` | `render(...)` fills a template; `cellText(...)` helps in tests |
+| `ExcelTemplateOptions` | `com.tx.template.excel` | settings for a render |
+| `ExcelTemplateFactory`, `ExcelTemplateLayout` | `com.tx.template.excel.factory` | create a template, or read data, from a filled sample |
+| `CsvTemplateEngine` | `com.tx.template.csv` | `render(...)` fills a CSV template |
+| `CsvTemplateOptions` | `com.tx.template.csv` | delimiter, charset and the other settings for a render |
+| `CsvTemplate` | `com.tx.template.csv` | reads a CSV template: its mistakes and the names it uses |
+| `CsvValues` | `com.tx.template.csv` | how values become field text, and the format checks |
+| `TemplateException` | `com.tx.template.exception` | template and file errors |
+| `TemplateSyntaxException` | `com.tx.template.exception` | mistakes in the template itself, each with its place |
+| `MissingTemplateDataException` | `com.tx.template.exception` | strict mode: the missing names and their cells or lines |
 
-The other packages (`block`, `data`, `io`, `poi`) are internal and may change.
+The other packages (`excel.block`, `excel.poi`, `data`, `io`) are internal and may change.
 
 **Working on the engine itself:** run `mvn test`. The tests in `src/test/java` are grouped by topic and show further examples of each feature.
