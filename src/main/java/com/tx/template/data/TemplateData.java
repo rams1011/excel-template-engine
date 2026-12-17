@@ -12,60 +12,64 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Read-only view of the data a template is filled from: the root object passed to
- * {@link com.tx.template.excel.ExcelTemplateEngine} or {@link com.tx.template.csv.CsvTemplateEngine} (a {@link Map},
- * a record or a JavaBean), and inside
- * lists one nested scope per item. See {@link DataAccess} for the kinds of objects and lists understood.
+ * The data a template is filled from, with one nested scope per list item. Paths use dots, such as
+ * {@code totals.COMPANIES}, and match keys ignoring case.
  *
- * <p>Paths use dots ({@code totals.COMPANIES}) and match map keys and property names case-insensitively. Inside a list item
- * (a {@code #each} iteration or a one-row table row) a path is resolved in this order:</p>
- * <ol>
- *   <li>{@code @root.…} always reads from the root data;</li>
- *   <li>the list's own path reads from the current item: in {@code {{#each dwp.surcharge}}} both
- *   {@code {{dwp.surcharge.SURCHARGE_AMT}}} and {@code {{SURCHARGE_AMT}}} give the surcharge's amount, and {@code {{dwp.surcharge}}}
- *   is the item itself (useful for lists of plain values);</li>
- *   <li>other names try the item's fields first, then the enclosing scopes out to the root. An item
- *   field therefore hides a root field of the same name; reach the root one with {@code @root.}.</li>
- * </ol>
+ * <p>Inside a list item, {@code @root.} reads from the root data, the list's own path reads from the item, and
+ * other names try the item's fields first, then the enclosing scopes out to the root.</p>
  */
 public final class TemplateData {
 
-    /** Prefix that always resolves from the root data. */
+    /** Path prefix that always reads from the root data. */
     public static final String ROOT = "@root";
 
-    /** What a lookup gives for a key that is not in the data at all (unlike a key whose value is null). */
+    /** Returned for a key that is not in the data at all, unlike a key whose value is {@code null}. */
     private static final Object MISSING = DataAccess.MISSING;
 
-    /** The item of the one row an empty one-row table keeps: every field of it is blank, none missing. */
+    /** The item of the blank row kept for an empty list: every field is blank, none is missing. */
     private static final Object EMPTY_ROW = new Object();
 
-    /** Root only: the root object. */
+    /** The root object; root scope only. */
     private final Object values;
-    /** Root only: reads objects and one-shot lists for this render. */
+    /** Reads objects and one-time lists for this render; root scope only. */
     private final DataAccess access;
     private final TemplateData parent;
     private final TemplateData root;
-    /** The list path of an item scope, split into segments once. */
+    /** The list path of an item scope, split into segments. */
     private final String[] listPath;
     private final Object item;
-    /** Root only: missing keys found so far, or {@code null} when missing keys are allowed. */
+    /** Missing keys found so far, or {@code null} when missing keys are allowed; root scope only. */
     private final MissingKeys missing;
-    /** Root only: how dates are written in this render. */
+    /** How dates are written in this render; root scope only. */
     private final TemplateDates dates;
 
+    /**
+     * Creates lenient data from a map, with the default date settings.
+     *
+     * @param values the values by key
+     */
     public TemplateData(Map<String, ?> values) {
         this(values, false);
     }
 
     /**
-     * @param strict whether a placeholder or marker naming a key that is not in the data is an error;
-     *               the keys found are reported by {@link #checkNoneMissing()}
+     * Creates data with the default date settings.
+     *
+     * @param values a map, a record or a JavaBean
+     * @param strict {@code true} to report missing keys through {@link #checkNoneMissing()}
      */
     public TemplateData(Object values, boolean strict) {
         this(values, strict, TemplateDates.defaults());
     }
 
-    /** @param dates how date and time values are written (time zone, formats) */
+    /**
+     * Creates data.
+     *
+     * @param values a map, a record or a JavaBean
+     * @param strict {@code true} to report missing keys through {@link #checkNoneMissing()}
+     * @param dates  time zone and formats for dates; {@code null} for the defaults
+     * @throws TemplateException if the values are not a map, a record or a JavaBean
+     */
     public TemplateData(Object values, boolean strict, TemplateDates dates) {
         this.dates = dates == null ? TemplateDates.defaults() : dates;
         this.access = new DataAccess();
@@ -86,6 +90,7 @@ public final class TemplateData {
         this.missing = strict ? new MissingKeys() : null;
     }
 
+    /** Creates the scope of one list item. */
     private TemplateData(TemplateData parent, String listPath, Object item) {
         this.values = null;
         this.access = null;
@@ -98,8 +103,11 @@ public final class TemplateData {
     }
 
     /**
-     * Resolves {@code path}; {@code null} if any segment is missing or null. In strict mode a missing key
-     * is recorded against the template position last given to {@link #at}.
+     * Reads the value at a path. In strict mode a missing key is recorded with the position last given to
+     * {@code at}.
+     *
+     * @param path dotted path, such as {@code totals.COMPANIES}
+     * @return the value, or {@code null} when it or any part of the path is missing or {@code null}
      */
     public Object get(String path) {
         if (path == null || path.isBlank()) {
@@ -115,19 +123,28 @@ public final class TemplateData {
         return value;
     }
 
-    /** How date and time values are written in this render. */
+    /** Returns how date and time values are written in this render. */
     public TemplateDates dates() {
         return root.dates;
     }
 
-    /** Names the sheet being filled, for strict-mode reports. */
+    /**
+     * Records the sheet being filled, for strict mode's report of missing keys.
+     *
+     * @param sheetName the sheet's name
+     */
     public void onSheet(String sheetName) {
         if (root.missing != null) {
             root.missing.sheet = sheetName;
         }
     }
 
-    /** Names the template cell whose placeholders are being filled ({@code row} {@code -1}: header/footer). */
+    /**
+     * Records the template cell being filled, for strict mode's report of missing keys.
+     *
+     * @param row    zero-based row, or -1 for a header or footer
+     * @param column zero-based column
+     */
     public void at(int row, int column) {
         if (root.missing != null) {
             root.missing.row = row;
@@ -136,7 +153,11 @@ public final class TemplateData {
         }
     }
 
-    /** Names the place in a text template being filled, such as {@code line 4}, for strict-mode reports. */
+    /**
+     * Records the place in a text template being filled, for strict mode's report of missing keys.
+     *
+     * @param position the place, such as {@code line 4}
+     */
     public void at(String position) {
         if (root.missing != null) {
             root.missing.position = position;
@@ -144,8 +165,9 @@ public final class TemplateData {
     }
 
     /**
-     * Strict mode: throws if any lookup so far named a key that is not in the data. Does nothing
-     * otherwise.
+     * Fails in strict mode when any path read so far was missing. Does nothing otherwise.
+     *
+     * @throws MissingTemplateDataException if keys were missing in strict mode
      */
     public void checkNoneMissing() {
         if (root.missing != null && !root.missing.found.isEmpty()) {
@@ -153,6 +175,7 @@ public final class TemplateData {
         }
     }
 
+    /** Reads a path in this scope, falling back to the enclosing scopes; returns {@link #MISSING} if absent. */
     private Object resolve(String[] segments) {
         if (parent == null) {
             int from = ROOT.equals(segments[0]) ? 1 : 0;
@@ -171,20 +194,26 @@ public final class TemplateData {
         return outer == MISSING && item == EMPTY_ROW ? null : outer;
     }
 
-    /** Scope for the one row an empty one-row table keeps: the list's fields are blank there. */
+    /**
+     * Creates the scope of the blank row kept for an empty list, where the list's fields are blank.
+     *
+     * @param listPath path of the list
+     * @return the scope
+     */
     public TemplateData forEmptyTable(String listPath) {
         return new TemplateData(this, listPath, EMPTY_ROW);
     }
 
-    /** Missing keys of one render, in the order found, each with the first template position using it. */
+    /** The missing keys of one render, in the order found, each with the first template position using it. */
     private static final class MissingKeys {
         private final Map<String, String> found = new LinkedHashMap<>();
         private String sheet;
         private int row = -1;
         private int column = -1;
-        /** A text template's place; when set, it is used instead of the sheet and cell. */
+        /** A place in a text template; when set, it is used instead of the sheet and cell. */
         private String position;
 
+        /** Records a missing path at the current position, unless it was recorded before. */
         void add(String path) {
             if (found.containsKey(path)) {
                 return;
@@ -204,10 +233,10 @@ public final class TemplateData {
     }
 
     /**
-     * The list a placeholder path iterates when it is used in a one-row table: the shortest leading part
-     * of {@code path} that names a list and is followed by a field ({@code dwp.COMPANY_CD} gives
-     * {@code dwp}, {@code dwp.surcharge.SURCHARGE_AMT} gives {@code dwp.surcharge}), spelled as in {@code path};
-     * otherwise {@code null}.
+     * Finds the list a path reads a field of: the shortest leading part of the path that names a list.
+     *
+     * @param path dotted path, such as {@code dwp.COMPANY_CD}
+     * @return the list's path, such as {@code dwp}, spelled as in the path; or {@code null} when there is none
      */
     public String tableKey(String path) {
         if (path == null || path.isBlank()) {
@@ -224,15 +253,32 @@ public final class TemplateData {
         return null;
     }
 
+    /**
+     * Reads the list at a path.
+     *
+     * @param path dotted path of the list
+     * @return the list's items, or an empty list when the value is not a list
+     */
     public List<?> listAt(String path) {
         return asList(get(path));
     }
 
+    /**
+     * Tells whether the value at a path counts as true for {@code #if}.
+     *
+     * @param path dotted path of the value
+     * @return {@code true} when the value is true; see {@link #isTruthyValue}
+     */
     public boolean isTruthy(String path) {
         return isTruthyValue(get(path));
     }
 
-    /** Rules for {@code {{#if path}}}: non-null, non-empty collections, and common false string/number forms. */
+    /**
+     * Tells whether a value counts as true for {@code #if}.
+     *
+     * @param value any value
+     * @return {@code false} for {@code null}, {@code false}, zero, an empty list, empty text, "false" and "0"
+     */
     public static boolean isTruthyValue(Object value) {
         if (value == null) {
             return false;
@@ -254,19 +300,23 @@ public final class TemplateData {
     }
 
     /**
-     * Scope for one item of the list at {@code listPath} (a {@code #each} iteration or one-row table row).
-     * Nothing is copied: lookups fall back to this scope's parents.
+     * Creates the scope of one list item. Paths not found on the item are read from this scope.
+     *
+     * @param listPath path of the list
+     * @param item     the item
+     * @return the scope
      */
     public TemplateData forTableRow(String listPath, Object item) {
         return new TemplateData(this, listPath, item);
     }
 
+    /** Follows path segments from an object; returns {@link #MISSING} when a key is not there. */
     private Object walk(Object current, String[] segments, int from) {
         DataAccess reader = root.access;
         current = reader.normalize(current);
         for (int i = from; i < segments.length; i++) {
             if (current == null) {
-                // A null on the way (a missing parent row, say) makes the whole value blank, not missing.
+                // A null on the way makes the whole value blank, not missing.
                 return null;
             }
             current = DataAccess.child(current, segments[i]);
@@ -278,6 +328,7 @@ public final class TemplateData {
         return current;
     }
 
+    /** Tells whether a path starts with a prefix, ignoring case. */
     private static boolean startsWith(String[] segments, String[] prefix) {
         if (segments.length < prefix.length) {
             return false;
@@ -290,11 +341,17 @@ public final class TemplateData {
         return true;
     }
 
-    /** A list as templates see it, once {@link DataAccess} has read streams, result sets and the like. */
+    /**
+     * Tells whether a value is a list, once streams, result sets and the like have been read.
+     *
+     * @param value any value
+     * @return {@code true} for a collection or an object array
+     */
     public static boolean isList(Object value) {
         return value instanceof Collection<?> || value instanceof Object[];
     }
 
+    /** Returns a list's items as a {@link List}, or an empty list for other values. */
     private static List<?> asList(Object value) {
         if (value instanceof List<?> list) {
             return list;

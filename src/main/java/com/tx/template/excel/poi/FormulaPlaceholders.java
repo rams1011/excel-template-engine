@@ -8,11 +8,8 @@ import java.math.BigInteger;
 import java.util.regex.Matcher;
 
 /**
- * Fills {@code {{…}}} placeholders inside a formula so that data can only ever become a value, never
- * formula code. A placeholder outside quotes becomes a literal: numbers as numbers, booleans as
- * {@code TRUE}/{@code FALSE}, dates as Excel date numbers, everything else as a quoted text literal (so a
- * value such as {@code 1)+HYPERLINK("http://x")} stays text). A placeholder inside a text literal
- * ({@code ="Dear {{name}}"}) or a quoted sheet name has its quotes escaped.
+ * Fills placeholders inside a formula so that data always becomes a value and never formula code.
+ * Outside quotes a value becomes a literal; inside a text literal or quoted sheet name its quotes are escaped.
  */
 final class FormulaPlaceholders {
 
@@ -22,6 +19,13 @@ final class FormulaPlaceholders {
     private FormulaPlaceholders() {
     }
 
+    /**
+     * Replaces every placeholder in a formula with its value.
+     *
+     * @param formula formula text with placeholders
+     * @param data    the values
+     * @return the formula with values in place of placeholders
+     */
     static String fill(String formula, TemplateData data) {
         Matcher matcher = PlaceholderRenderer.placeholders(formula);
         StringBuilder out = new StringBuilder();
@@ -53,6 +57,13 @@ final class FormulaPlaceholders {
         return out.toString();
     }
 
+    /**
+     * Writes a value as a formula literal: a number, {@code TRUE} or {@code FALSE}, a date number or quoted text.
+     *
+     * @param value the value; may be {@code null}
+     * @param dates converts dates to Excel date numbers
+     * @return the literal
+     */
     static String literal(Object value, TemplateDates dates) {
         if (value == null || TemplateData.isList(value)) {
             return "(\"\")";
@@ -70,6 +81,7 @@ final class FormulaPlaceholders {
         return quoted(PlaceholderRenderer.text(value, dates));
     }
 
+    /** Writes a number as a literal; a negative number is put in brackets. */
     private static String number(Number number) {
         String digits;
         if (number instanceof Double || number instanceof Float) {
@@ -86,13 +98,12 @@ final class FormulaPlaceholders {
         } else {
             digits = BigDecimal.valueOf(number.doubleValue()).stripTrailingZeros().toPlainString();
         }
-        // In brackets, a negative number keeps its meaning next to any operator ({@code 2^(-1)}).
+        // Brackets keep a negative number's meaning next to any operator, as in 2^(-1).
         return digits.startsWith("-") ? "(" + digits + ")" : digits;
     }
 
     /**
-     * A text literal, always in brackets: two placeholders written side by side then fail to parse
-     * instead of merging into one string ({@code "a""b"} would read as {@code a"b}).
+     * Writes text as a quoted literal in brackets, so two placeholders side by side cannot merge into one string.
      */
     private static String quoted(String text) {
         StringBuilder out = new StringBuilder("(");

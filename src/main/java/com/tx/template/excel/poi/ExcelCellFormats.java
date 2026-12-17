@@ -12,19 +12,24 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Infers how to write a Java value into an existing styled cell (text vs date vs numeric).
- * Used when the template cell already defines Excel number formats.
+ * Decides how a value is written into a template cell from the cell's number format: as text, a date or a number.
  */
 public final class ExcelCellFormats {
 
     private ExcelCellFormats() {
     }
 
+    /**
+     * Tells whether a cell style has Excel's Text format.
+     *
+     * @param style the cell's style; may be {@code null}
+     * @return {@code true} for the Text format
+     */
     public static boolean isText(CellStyle style) {
         if (style == null) {
             return false;
         }
-        // Built-in "Text" format (@) — always stringify values.
+        // 49 is Excel's built-in Text format (@).
         if (style.getDataFormat() == 49) {
             return true;
         }
@@ -38,6 +43,12 @@ public final class ExcelCellFormats {
                 || BuiltinFormats.getBuiltinFormat(49).equals(trimmed);
     }
 
+    /**
+     * Tells whether a cell style has a date or time format.
+     *
+     * @param style the cell's style; may be {@code null}
+     * @return {@code true} for a date or time format
+     */
     public static boolean isDate(CellStyle style) {
         if (style == null) {
             return false;
@@ -45,6 +56,12 @@ public final class ExcelCellFormats {
         return DateUtil.isADateFormat(style.getDataFormat(), style.getDataFormatString());
     }
 
+    /**
+     * Tells whether a cell style has a number format other than General, Text or a date.
+     *
+     * @param style the cell's style; may be {@code null}
+     * @return {@code true} for a number format
+     */
     public static boolean isNumeric(CellStyle style) {
         if (style == null || isText(style) || isDate(style)) {
             return false;
@@ -56,7 +73,12 @@ public final class ExcelCellFormats {
         return format.contains("0") || format.contains("#");
     }
 
-    /** {@link String#valueOf}, except decimals are written out in full ({@code 1000}, never {@code 1E+3}). */
+    /**
+     * Converts a value to text, writing decimals in full ({@code 1000}, never {@code 1E+3}).
+     *
+     * @param value the value; may be {@code null}
+     * @return the value as text
+     */
     public static String plainText(Object value) {
         if (value instanceof BigDecimal decimal) {
             return decimal.toPlainString();
@@ -64,17 +86,18 @@ public final class ExcelCellFormats {
         return String.valueOf(value);
     }
 
-    /** Excel stores numbers with 15 significant digits; a longer whole-number part would be rounded. */
+    /** Excel keeps 15 significant digits; a longer whole-number part would be rounded. */
     private static final int EXCEL_DIGITS = 15;
 
     /**
-     * True for an exact number (integer types, {@link BigInteger}, {@link BigDecimal}, or numeric text)
-     * whose whole-number part has more than 15 digits: Excel cannot hold it as a number without changing
-     * its digits ({@code 1234567890123456789} would become {@code 1234567890123456768}), so it is written as
-     * text. Extra fractional digits are not counted; Excel rounds those the same way when you type them.
+     * Tells whether an exact number has more whole-number digits than Excel can keep, so it must be written as text.
+     * Fraction digits are not counted.
+     *
+     * @param value an integer, {@link BigInteger}, {@link BigDecimal} or numeric text; other values return false
+     * @return {@code true} when the whole-number part has more than 15 digits
      */
     public static boolean exceedsExcelPrecision(Object value) {
-        // Cheap cases first: this runs for every value written into a whole-cell placeholder.
+        // Cheap cases first: this runs for every value written to a cell.
         if (value instanceof Integer || value instanceof Short || value instanceof Byte
                 || value instanceof AtomicInteger) {
             return false;
@@ -100,7 +123,7 @@ public final class ExcelCellFormats {
 
     private static final long FIRST_16_DIGIT = 1_000_000_000_000_000L;
 
-    /** Only characters a number can contain, so names and addresses skip the (throwing) parse. */
+    /** Tells whether text has only characters a number can have, so other text skips the slower parse. */
     private static boolean looksNumeric(String text) {
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
@@ -112,7 +135,12 @@ public final class ExcelCellFormats {
         return true;
     }
 
-    /** The number for a numeric-formatted cell, or {@code null} when {@code value} is not one. */
+    /**
+     * Converts a value to a number for a cell with a number format.
+     *
+     * @param value a number or numeric text, which may have {@code $} and thousands separators
+     * @return the number, or {@code null} when the value is not a number
+     */
     public static Double toNumber(Object value) {
         if (value instanceof Number number) {
             return number.doubleValue();
@@ -124,6 +152,7 @@ public final class ExcelCellFormats {
         return null;
     }
 
+    /** Parses numeric text without {@code $} and commas; returns {@code null} when it is not a number. */
     private static BigDecimal parseNumber(String text) {
         String cleaned = text.trim().replace("$", "").replace(",", "");
         if (cleaned.isEmpty()) {
@@ -136,7 +165,12 @@ public final class ExcelCellFormats {
         }
     }
 
-    /** Reads cell content for {@link com.tx.template.excel.factory.ExcelTemplateFactory} sample extraction. */
+    /**
+     * Reads a cell's value as a Java value, for {@link com.tx.template.excel.factory.ExcelTemplateFactory}.
+     *
+     * @param cell the cell; may be {@code null}
+     * @return text, a boolean, a date, a number, the formula text, or {@code null} for a blank cell
+     */
     public static Object readTyped(Cell cell) {
         if (cell == null) {
             return null;

@@ -21,14 +21,21 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Builds an .xlsx template from a filled sample workbook and extracts the map used to fill it.
+ * Turns a filled sample workbook into an .xlsx template, and reads the sample's values as template data.
  */
 public final class ExcelTemplateFactory {
 
     private ExcelTemplateFactory() {
     }
 
-    /** Writes the template; {@code template} only changes on success, and it may be {@code sample} itself. */
+    /**
+     * Writes a template file from a sample file. The template file changes only when this succeeds.
+     *
+     * @param sample   the filled sample workbook
+     * @param template file to write; may be the sample itself
+     * @param layout   which cells hold values and where the table is
+     * @throws TemplateException if a file cannot be read or written
+     */
     public static void writeTemplate(Path sample, Path template, ExcelTemplateLayout layout) {
         try {
             AtomicFiles.write(template, out -> {
@@ -41,6 +48,14 @@ public final class ExcelTemplateFactory {
         }
     }
 
+    /**
+     * Writes a template from a sample workbook, using its first sheet.
+     *
+     * @param sample   the filled sample workbook
+     * @param template stream the template is written to
+     * @param layout   which cells hold values and where the table is
+     * @throws TemplateException if the sample cannot be read or the template cannot be written
+     */
     public static void writeTemplate(InputStream sample, OutputStream template, ExcelTemplateLayout layout) {
         try (Workbook workbook = WorkbookFactory.create(sample)) {
             Sheet sheet = workbook.getSheetAt(0);
@@ -52,6 +67,14 @@ public final class ExcelTemplateFactory {
         }
     }
 
+    /**
+     * Reads a sample file's values as template data.
+     *
+     * @param sample the filled sample workbook
+     * @param layout which cells hold values and where the table is
+     * @return the single values by key, and the table's rows under the table key
+     * @throws TemplateException if the file cannot be read
+     */
     public static Map<String, Object> extractData(Path sample, ExcelTemplateLayout layout) {
         try (InputStream in = Files.newInputStream(sample)) {
             return extractData(in, layout);
@@ -60,6 +83,14 @@ public final class ExcelTemplateFactory {
         }
     }
 
+    /**
+     * Reads a sample workbook's values as template data, from its first sheet.
+     *
+     * @param sample the filled sample workbook
+     * @param layout which cells hold values and where the table is
+     * @return the single values by key, and the table's rows under the table key
+     * @throws TemplateException if the workbook cannot be read
+     */
     public static Map<String, Object> extractData(InputStream sample, ExcelTemplateLayout layout) {
         try (Workbook workbook = WorkbookFactory.create(sample)) {
             Sheet sheet = workbook.getSheetAt(0);
@@ -76,6 +107,13 @@ public final class ExcelTemplateFactory {
         }
     }
 
+    /**
+     * Returns the field names for a table's columns, from their labels.
+     *
+     * @param sheet     the sample sheet
+     * @param headerRow zero-based row with the column labels
+     * @return one camelCase name per column, left to right
+     */
     static List<String> columnKeys(Sheet sheet, int headerRow) {
         Row row = sheet.getRow(headerRow);
         List<String> keys = new ArrayList<>();
@@ -88,7 +126,12 @@ public final class ExcelTemplateFactory {
         return keys;
     }
 
-    /** Turns a column title like {@code "Policy Number"} into {@code policyNumber} for map keys. */
+    /**
+     * Turns a column label into a camelCase field name.
+     *
+     * @param header the label, such as {@code "Written Premium"}
+     * @return the field name, such as {@code writtenPremium}, or {@code column} for an empty label
+     */
     static String columnKey(String header) {
         String cleaned = header == null ? "" : header.replaceAll("[^A-Za-z0-9]+", " ").trim();
         if (cleaned.isEmpty()) {
@@ -106,6 +149,7 @@ public final class ExcelTemplateFactory {
         return key.toString();
     }
 
+    /** Replaces the marked cells and the first table row with placeholders. */
     private static void applyPlaceholders(Sheet sheet, ExcelTemplateLayout layout) {
         for (ExcelTemplateLayout.HeaderCell header : layout.headers()) {
             setTextKeepStyle(sheet, header.row(), header.column(), "{{" + header.key() + "}}");
@@ -123,7 +167,7 @@ public final class ExcelTemplateFactory {
         }
     }
 
-    /** Leaves one data row so {@link com.tx.template.excel.ExcelTemplateEngine} can expand the list at render time. */
+    /** Removes the table rows below the first one, which the engine repeats when rendering. */
     private static void trimTableRows(Sheet sheet, int firstDataRow) {
         if (firstDataRow < 0) {
             return;
@@ -136,6 +180,7 @@ public final class ExcelTemplateFactory {
         }
     }
 
+    /** Reads the table's rows as maps by field name, skipping empty rows. */
     private static List<Map<String, Object>> extractRows(Sheet sheet, ExcelTemplateLayout layout) {
         List<String> keys = columnKeys(sheet, layout.columnHeaderRow());
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -161,6 +206,7 @@ public final class ExcelTemplateFactory {
         return rows;
     }
 
+    /** Sets a cell's text, creating the cell if needed, and keeps its style. */
     private static void setTextKeepStyle(Sheet sheet, int rowIndex, int column, String text) {
         Row row = sheet.getRow(rowIndex);
         if (row == null) {
@@ -175,6 +221,7 @@ public final class ExcelTemplateFactory {
         cell.setCellStyle(style);
     }
 
+    /** Returns a cell's value as text, or an empty string for a missing cell. */
     private static String cellText(Sheet sheet, int rowIndex, int column) {
         Row row = sheet.getRow(rowIndex);
         if (row == null) {

@@ -13,14 +13,20 @@ import java.util.Deque;
 import java.util.List;
 
 /**
- * Scans the sheet top-to-bottom for whole-cell block markers and builds a nested block tree.
- * At most one marker cell per row is considered; mismatched open/close pairs fail fast.
+ * Finds the block markers in a sheet and pairs them into a tree of blocks. Only the first marker in a row counts.
  */
 final class TemplateBlockParser {
 
     private TemplateBlockParser() {
     }
 
+    /**
+     * Finds the blocks in a whole sheet.
+     *
+     * @param sheet the template sheet; may be {@code null}
+     * @return the top-level blocks, top to bottom
+     * @throws TemplateSyntaxException if the markers do not pair up
+     */
     static List<TemplateBlock> parse(Sheet sheet) {
         if (sheet == null || sheet.getPhysicalNumberOfRows() == 0) {
             return List.of();
@@ -28,11 +34,26 @@ final class TemplateBlockParser {
         return parse(sheet, sheet.getFirstRowNum(), sheet.getLastRowNum());
     }
 
+    /**
+     * Finds the blocks in a range of rows.
+     *
+     * @param sheet   the template sheet
+     * @param fromRow first zero-based row to scan
+     * @param toRow   last zero-based row to scan
+     * @return the top-level blocks, top to bottom
+     * @throws TemplateSyntaxException if the markers do not pair up
+     */
     static List<TemplateBlock> parse(Sheet sheet, int fromRow, int toRow) {
         List<TemplateMarker> markers = scan(sheet, fromRow, toRow);
         return tree(markers);
     }
 
+    /**
+     * Finds the first block marker in a row.
+     *
+     * @param row the row; may be {@code null}
+     * @return the marker, or {@code null} when the row has none
+     */
     static TemplateMarker markerInRow(Row row) {
         if (row == null) {
             return null;
@@ -47,6 +68,7 @@ final class TemplateBlockParser {
         return null;
     }
 
+    /** Collects the marker of each row in the range, top to bottom. */
     private static List<TemplateMarker> scan(Sheet sheet, int fromRow, int toRow) {
         List<TemplateMarker> markers = new ArrayList<>();
         if (sheet == null || toRow < fromRow) {
@@ -61,7 +83,7 @@ final class TemplateBlockParser {
         return markers;
     }
 
-    /** Stack-based pairing of open/close markers; nested blocks attach to the innermost open frame. */
+    /** Pairs open and close markers with a stack; a nested block becomes a child of the innermost open one. */
     private static List<TemplateBlock> tree(List<TemplateMarker> markers) {
         List<TemplateBlock> roots = new ArrayList<>();
         Deque<Frame> stack = new ArrayDeque<>();
@@ -100,18 +122,22 @@ final class TemplateBlockParser {
         return roots;
     }
 
+    /** Returns the open marker's text for messages, such as {@code {{#each}}}. */
     private static String openerLabel(TemplateMarker marker) {
         return "{{#" + marker.word() + "}}";
     }
 
+    /** Returns the close marker's text for messages, such as {@code {{/each}}}. */
     private static String closerLabel(TemplateMarker marker) {
         return "{{/" + marker.word() + "}}";
     }
 
+    /** Returns the marker's cell name, such as {@code B7}. */
     private static String cellName(TemplateMarker marker) {
         return CellReference.convertNumToColString(marker.column()) + (marker.row() + 1);
     }
 
+    /** An open marker and the blocks found inside it so far. */
     private static final class Frame {
         private final TemplateMarker marker;
         private final List<TemplateBlock> children = new ArrayList<>();

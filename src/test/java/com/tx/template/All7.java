@@ -30,24 +30,19 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The QuickSolver All7 YTD report, the test data of every test: the report engine's demo template (a copy in
- * {@code src/test/resources/templates}) and its data elements.
- *
- * <p>The template's one sheet has six heading rows: the title, the report name, {@code Run Date: {{RUN_TIMESTAMP}}},
- * {@code YTD Through: {{YTD_THROUGH}}}, a blank row and the column headings. Rows 7 to 15 hold the lists:
- * {@code {{#each dwp}}} with company code, {@code DWP}, written premium and DIA rate; {@code {{#each surcharge}}} with
- * company code, {@code SURCHARGE}, amount and text; and {@code {{#unless surcharge}}} with a message. A test that
- * needs another layout changes cells of the copy ({@link #workbook(String...)}) or writes its own rows in place of
- * rows 7 to 15 ({@link #listRows(String[]...)}); the headings stay.
+ * Test data for every test: the QuickSolver All7 YTD template from the report engine's demo, and its data.
+ * The template has six heading rows; rows 7 to 15 hold the {@code dwp} and {@code surcharge} lists.
  */
 public final class All7 {
 
-    /** The time zone of every test: US Central (CST, CDT in summer). The build runs the tests in it too. */
+    /** The time zone of every test: US Central (CST, CDT in summer); the build runs the tests in it too. */
     public static final ZoneId CST = ZoneId.of("America/Chicago");
 
+    /** The template's sheet. */
     public static final String SHEET = "NewSolutionData";
-    /** Rows 1 to 6 are headings; the first list row is row 7, index 6. */
+    /** Zero-based index of the first list row, row 7; rows 1 to 6 are headings. */
     public static final int FIRST_LIST_ROW = 6;
+    /** The column headings of the template. */
     public static final String[] HEADINGS = {"Company Code", "Account Name", "Standard Premium", "Effective DIA Rate", "Surcharge"};
 
     public static final int REPORT_YEAR = 2026;
@@ -62,7 +57,7 @@ public final class All7 {
     private All7() {
     }
 
-    /** All the report's data: parameters, the {@code dwp} and {@code surcharge} lists and the {@code totals} row. */
+    /** Returns all the report's data: parameters, the {@code dwp} and {@code surcharge} lists and {@code totals}. */
     public static Map<String, Object> data() {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("REPORT_YEAR", REPORT_YEAR);
@@ -77,11 +72,12 @@ public final class All7 {
         return data;
     }
 
-    /** Written premium per company: 01 and 02. */
+    /** Returns the written premium rows of companies 01 and 02. */
     public static List<Map<String, Object>> dwp() {
         return new ArrayList<>(List.of(dwp("01", "150000.50", "2.36"), dwp("02", "80000.00", "2.38")));
     }
 
+    /** Returns one written premium row; a {@code null} premium or rate stays {@code null}. */
     public static Map<String, Object> dwp(String company, String premium, String rate) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("COMPANY_CD", company);
@@ -90,12 +86,13 @@ public final class All7 {
         return row;
     }
 
-    /** Surcharges per company: 01 and 02. */
+    /** Returns the surcharge rows of companies 01 and 02. */
     public static List<Map<String, Object>> surcharges() {
         return new ArrayList<>(List.of(surcharge("01", "1011.00", "Late filing surcharge"),
                 surcharge("02", "595.50", "Audit surcharge")));
     }
 
+    /** Returns one surcharge row; a {@code null} amount stays {@code null}. */
     public static Map<String, Object> surcharge(String company, String amount, String text) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("CO_CODE", company);
@@ -104,7 +101,7 @@ public final class All7 {
         return row;
     }
 
-    /** The one-row {@code totals} dataset of the CSV report. */
+    /** Returns the one-row {@code totals} dataset of the CSV report. */
     public static Map<String, Object> totals() {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("COMPANIES", 2L);
@@ -112,7 +109,7 @@ public final class All7 {
         return row;
     }
 
-    /** A map of the given names and values, in their order; values may be null. */
+    /** Returns a map of the given names and values, in their order; values may be {@code null}. */
     public static Map<String, Object> row(Object... namesAndValues) {
         Map<String, Object> row = new LinkedHashMap<>();
         for (int i = 0; i < namesAndValues.length; i += 2) {
@@ -123,6 +120,7 @@ public final class All7 {
 
     // ---- Excel ----
 
+    /** Returns the path of the Excel template. */
     public static Path templatePath() {
         try {
             return Path.of(resource("quicksolver-all7-ytd.xlsx").toURI());
@@ -132,8 +130,10 @@ public final class All7 {
     }
 
     /**
-     * The template, with cells changed: pairs of an address such as {@code "A8"} and its new text. Empty text removes
-     * the cell; text starting with {@code =} becomes a formula as Excel stores it, placeholders and all.
+     * Returns the template with cells changed. Empty text removes a cell; text starting with {@code =} becomes a formula.
+     *
+     * @param addressesAndTexts pairs of a cell address, such as {@code "A8"}, and its new text
+     * @return the changed template
      */
     public static XSSFWorkbook workbook(String... addressesAndTexts) {
         XSSFWorkbook workbook;
@@ -152,8 +152,10 @@ public final class All7 {
     }
 
     /**
-     * The template with its headings, and these rows in place of the list rows 7 to 15. Each row is the texts of
-     * columns A, B, ...; text starting with {@code =} is a formula.
+     * Returns the template with its headings and the given rows in place of list rows 7 to 15.
+     *
+     * @param rows each row's texts for columns A, B and so on; text starting with {@code =} is a formula
+     * @return the changed template
      */
     public static XSSFWorkbook listRows(String[]... rows) {
         XSSFWorkbook workbook = workbook();
@@ -172,6 +174,7 @@ public final class All7 {
         return workbook;
     }
 
+    /** Sets a cell's text; empty text removes the cell, and text starting with {@code =} becomes a formula. */
     private static void set(Row row, int column, String text) {
         if (text.isEmpty()) {
             if (row.getCell(column) != null) {
@@ -192,6 +195,7 @@ public final class All7 {
         }
     }
 
+    /** Writes a workbook to bytes and closes it. */
     public static byte[] bytes(Workbook workbook) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (workbook) {
@@ -202,16 +206,18 @@ public final class All7 {
         return out.toByteArray();
     }
 
+    /** Renders a template workbook with the default settings and reads the result back. */
     public static Workbook render(Workbook template, Object data) throws Exception {
         return render(template, data, ExcelTemplateOptions.defaults());
     }
 
+    /** Renders a template workbook and reads the result back. */
     public static Workbook render(Workbook template, Object data, ExcelTemplateOptions options) throws Exception {
         byte[] rendered = ExcelTemplateEngine.render(new ByteArrayInputStream(bytes(template)), data, options);
         return WorkbookFactory.create(new ByteArrayInputStream(rendered));
     }
 
-    /** The cells of a row as Excel shows them, from column A to the given number of columns; "" for a blank cell. */
+    /** Returns a row's cells as Excel shows them, from column A; "" for a blank cell. */
     public static List<String> shown(Sheet sheet, int rowIndex, int columns) {
         List<String> values = new ArrayList<>();
         Row row = sheet.getRow(rowIndex);
@@ -222,7 +228,7 @@ public final class All7 {
         return values;
     }
 
-    /** A column as Excel shows it (0 for A), from the first list row to the last row; "" for a blank cell. */
+    /** Returns a column as Excel shows it (0 for A), from the first list row down; "" for a blank cell. */
     public static List<String> listColumn(Sheet sheet, int column) {
         List<String> values = new ArrayList<>();
         for (int r = FIRST_LIST_ROW; r <= sheet.getLastRowNum(); r++) {
@@ -233,7 +239,7 @@ public final class All7 {
 
     // ---- CSV ----
 
-    /** The CSV template of the report: a heading line, a line per company and a trailer. */
+    /** Returns the CSV template's text: a heading line, a line per company and a trailer. */
     public static String csvTemplate() {
         try (InputStream in = resource("quicksolver-all7-ytd.csv.tmpl").openStream()) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
@@ -242,6 +248,7 @@ public final class All7 {
         }
     }
 
+    /** Returns the path of the CSV template. */
     public static Path csvTemplatePath() {
         try {
             return Path.of(resource("quicksolver-all7-ytd.csv.tmpl").toURI());
@@ -250,6 +257,7 @@ public final class All7 {
         }
     }
 
+    /** Returns a template from {@code src/test/resources/templates}. */
     private static URL resource(String name) {
         URL url = All7.class.getResource("/templates/" + name);
         if (url == null) {

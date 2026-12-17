@@ -5,6 +5,7 @@ import com.tx.template.exception.TemplateException;
 import com.tx.template.exception.TemplateSyntaxException;
 import com.tx.template.excel.poi.FormulaRanges;
 import com.tx.template.excel.poi.PlaceholderRenderer;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.SpreadsheetVersion;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellCopyPolicy;
@@ -24,30 +25,30 @@ import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTRow;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 /**
- * Lays out a sheet's repeating rows: {@code #each} and {@code #if} blocks, and one-row list tables
- * ({@code {{dwp.COMPANY_CD}}} outside any block). Marker rows are removed.
+ * Lays out a sheet's repeating rows: {@code #each}, {@code #if} and {@code #unless} blocks, and rows that use a
+ * list's fields outside any block. Marker rows are removed.
  *
- * <p>The whole sheet is laid out in one pass, without POI's {@code shiftRows}: in POI 5.2 every
- * {@code shiftRows} call costs time quadratic in the sheet's row count, which made nested blocks and big
- * lists slow. Instead a {@link RowPlan} lists every output row first, the template rows are copied to a
- * scratch sheet, and each output row is written once at its final place. What {@code shiftRows} would
- * have moved is mapped through the plan instead: formulas on every sheet and in named ranges, merged
- * cells, conditional formatting ranges and cell comments.</p>
- *
- * <p>Not moved (as before): data validation ranges, pictures and charts, Excel tables, page breaks.</p>
+ * <p>The sheet is laid out in one pass without POI's {@code shiftRows}, which is slow on large sheets: a
+ * {@link RowPlan} lists every output row, and each row is written once at its final place. Formulas, merged
+ * cells, conditional formatting and comments are moved through the plan. Data validation, pictures, charts,
+ * Excel tables and page breaks are not moved.</p>
  */
+@Slf4j
 public final class TemplateBlockExpander {
 
-    /** Formulas are rendered through the plan and merges are placed separately. */
+    /** Copies template rows to the scratch sheet without formulas and merges, which are placed separately. */
     private static final CellCopyPolicy ROW_COPY = new CellCopyPolicy.Builder()
             .cellFormula(false)
             .mergedRegions(false)
             .build();
 
-    /** For output rows: styles and hyperlinks only; values are written from the template text. */
+    /** Copies styles and hyperlinks to output rows; values are written from the template text. */
     private static final CellCopyPolicy STYLE_COPY = new CellCopyPolicy.Builder()
             .cellValue(false)
             .cellFormula(false)
@@ -57,7 +58,13 @@ public final class TemplateBlockExpander {
     private TemplateBlockExpander() {
     }
 
-    /** Lays out {@code sheet} and fills every placeholder in it. */
+    /**
+     * Lays out a sheet's repeating rows and fills every placeholder in it.
+     *
+     * @param sheet the template sheet, changed in place
+     * @param data  the values for the template
+     * @throws TemplateSyntaxException if the blocks do not pair up, or an .xls sheet has repeating rows
+     */
     public static void expand(Sheet sheet, TemplateData data) {
         List<TemplateBlock> blocks = TemplateBlockParser.parse(sheet);
         Map<Integer, String> tables = listTables(sheet, blocks, data);
@@ -65,16 +72,26 @@ public final class TemplateBlockExpander {
             for (Row row : sheet) {
                 PlaceholderRenderer.fillRow(row, data);
             }
+            log.debug("Sheet {}: no repeating rows, {} rows filled", sheet.getSheetName(),
+                    sheet.getPhysicalNumberOfRows());
             return;
         }
         if (!(sheet instanceof XSSFSheet xssf)) {
             throw new TemplateSyntaxException("Repeating rows (lists, #each, #if) need an .xlsx template: "
                     + sheet.getSheetName());
         }
-        layOut(xssf, RowPlan.of(sheet.getLastRowNum(), blocks, tables, data));
+        int templateRows = sheet.getLastRowNum() + 1;
+        RowPlan plan = RowPlan.of(sheet.getLastRowNum(), blocks, tables, data);
+        layOut(xssf, plan);
+        if (log.isDebugEnabled()) {
+            log.debug("Sheet {}: blocks [{}], list tables [{}]; {} template rows became {} rows", sheet.getSheetName(),
+                    blocks.stream().map(block -> "#" + block.type().name().toLowerCase(Locale.ROOT) + " "
+                            + block.path()).collect(Collectors.joining(", ")),
+                    String.join(", ", new TreeSet<>(tables.values())), templateRows, plan.size());
+        }
     }
 
-    /** Rows outside every block whose first list placeholder makes them a one-row table, by list key. */
+    /** Finds the rows outside every block that use a list's fields, with the list's key by row. */
     private static Map<Integer, String> listTables(Sheet sheet, List<TemplateBlock> blocks, TemplateData data) {
         Map<Integer, String> tables = new HashMap<>();
         int block = 0;
@@ -94,6 +111,7 @@ public final class TemplateBlockExpander {
         return tables;
     }
 
+    /** Rewrites the sheet's rows as the plan lists them, then moves merges, formatting, comments and references. */
     private static void layOut(XSSFSheet sheet, RowPlan plan) {
         XSSFWorkbook workbook = sheet.getWorkbook();
         int lastRow = sheet.getLastRowNum();
@@ -134,6 +152,7 @@ public final class TemplateBlockExpander {
         FormulaRanges.rewriteReferences(sheet, 0, Integer.MAX_VALUE, reference -> plan.map(reference, List.of()));
     }
 
+    /** Parses every formula of the template, by row and column. */
     private static Map<Integer, Map<Integer, FormulaRanges.Template>> templateFormulas(Sheet sheet) {
         Map<Integer, Map<Integer, FormulaRanges.Template>> formulas = new HashMap<>();
         for (Row row : sheet) {
@@ -147,6 +166,7 @@ public final class TemplateBlockExpander {
         return formulas;
     }
 
+    /** Writes output row {@code k} from its template row, filling its placeholders and formulas. */
     private static void writeRow(XSSFSheet sheet, XSSFSheet scratch, RowPlan plan, int k,
                                  Map<Integer, Map<Integer, FormulaRanges.Template>> formulas) {
         RowPlan.OutputRow output = plan.row(k);
@@ -163,8 +183,7 @@ public final class TemplateBlockExpander {
                 to.setCellStyle(from.getCellStyle());
             }
             switch (from.getCellType()) {
-                // Placeholder text goes straight to its value: writing the "{{...}}" first would cost a
-                // shared-string entry per row, the slowest part of copying.
+                // Write the value directly: copying the placeholder text first would add a shared string per row.
                 case STRING -> {
                     String text = from.getStringCellValue();
                     if (text.contains("{{")) {
@@ -200,7 +219,7 @@ public final class TemplateBlockExpander {
         }
     }
 
-    /** Cells as {@code policy} says, plus the row's own height, style, and visibility. */
+    /** Copies a row's cells as the policy says, plus the row's height, style and visibility. */
     private static void copyRow(XSSFRow source, XSSFRow dest, CellCopyPolicy policy) {
         dest.copyRowFrom(source, policy);
         CTRow from = source.getCTRow();
@@ -234,6 +253,7 @@ public final class TemplateBlockExpander {
         }
     }
 
+    /** Sets a cell's formula; a formula POI cannot write keeps the copied cached value. */
     private static void setFormula(Row row, int column, String formula) {
         Cell cell = row.getCell(column);
         if (cell == null) {
@@ -242,14 +262,13 @@ public final class TemplateBlockExpander {
         try {
             cell.setCellFormula(formula);
         } catch (RuntimeException unparseable) {
-            // POI cannot write this formula back; the copied cached value stays in the cell.
+            // The copied cached value stays in the cell.
         }
     }
 
     /**
-     * Repeats each merged region for every iteration: a merge from template row {@code a} to {@code b} is
-     * placed from each output of {@code a} to the output of {@code b} in the same iteration. Merges that
-     * touch marker rows, or whose end is ambiguous, are dropped.
+     * Repeats each merged region for every copy of its rows. A merge that touches a marker row, or whose end
+     * is ambiguous, is dropped.
      */
     private static void placeMerges(Sheet sheet, RowPlan plan, List<CellRangeAddress> merges) {
         for (CellRangeAddress region : merges) {
@@ -268,7 +287,7 @@ public final class TemplateBlockExpander {
         }
     }
 
-    /** Conditional formatting ranges follow their rows; a range over a repeated row covers every copy. */
+    /** Moves conditional formatting ranges with their rows; a range over a repeated row covers every copy. */
     private static void mapConditionalFormatting(Sheet sheet, RowPlan plan) {
         SheetConditionalFormatting formatting = sheet.getSheetConditionalFormatting();
         for (int i = formatting.getNumConditionalFormattings() - 1; i >= 0; i--) {
@@ -288,12 +307,18 @@ public final class TemplateBlockExpander {
         }
     }
 
+    /**
+     * A cell comment moved out of the way while the rows are rewritten.
+     *
+     * @param comment     the comment
+     * @param templateRow its row in the template
+     * @param column      its column
+     */
     private record ParkedComment(XSSFComment comment, int templateRow, int column) {
     }
 
     /**
-     * Moves every comment far below the template, where neither removing the template rows (which
-     * deletes a row's comments) nor placing comments at their final rows can collide with it.
+     * Moves every comment far below the template, so removing the template rows does not delete it.
      */
     private static List<ParkedComment> parkComments(XSSFSheet sheet, int lastRow) {
         int park = SpreadsheetVersion.EXCEL2007.getLastRowIndex() - lastRow;
@@ -306,7 +331,7 @@ public final class TemplateBlockExpander {
         return parked;
     }
 
-    /** A comment lands on the first row generated from its template row, or is removed with it. */
+    /** Puts each comment on the first row made from its template row, or removes it when there is none. */
     private static void placeComments(XSSFSheet sheet, RowPlan plan, List<ParkedComment> comments) {
         for (ParkedComment parked : comments) {
             int[] range = plan.range(parked.templateRow(), List.of());
@@ -329,6 +354,7 @@ public final class TemplateBlockExpander {
         }
     }
 
+    /** Returns a sheet name for the scratch sheet that the workbook does not use yet. */
     private static String scratchName(XSSFWorkbook workbook) {
         String name = "template-scratch";
         for (int i = 2; workbook.getSheet(name) != null; i++) {

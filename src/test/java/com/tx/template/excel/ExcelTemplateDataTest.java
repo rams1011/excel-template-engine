@@ -52,9 +52,9 @@ class ExcelTemplateDataTest {
         }
     }
 
-    /** Each company with its own surcharges. */
     @Test
     void fullPathWorksInsideDottedEachAndOuterFieldsStayVisible() throws Exception {
+        // Each company with its own surcharges.
         Map<String, Object> data = All7.data();
         data.put("dwp", List.of(
                 row("COMPANY_CD", "01", "surcharge", List.of(surcharge("01", "1011.00", "Late filing surcharge"),

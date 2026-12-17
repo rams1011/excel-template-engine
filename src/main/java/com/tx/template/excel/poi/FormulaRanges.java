@@ -18,28 +18,35 @@ import org.apache.poi.xssf.usermodel.XSSFEvaluationWorkbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 /**
- * Formula reference rewriting for the sheet layout. POI parses each formula into tokens; a {@link Change}
- * decides what each cell or range reference into one sheet becomes, and the formula is written back.
- * Only .xlsx workbooks are handled; a formula POI cannot parse is left exactly as the template had it.
- *
- * <p>{@link #rewriteReferences} sweeps every other formula in the workbook (and named ranges) once;
- * {@link Template} parses a template cell's formula once and renders it for every row generated from it.</p>
+ * Rewrites the cell and range references in formulas after a sheet's rows have moved. Only .xlsx workbooks
+ * are handled; a formula POI cannot parse is left as the template had it.
  */
 public final class FormulaRanges {
 
     private FormulaRanges() {
     }
 
-    /** Changes one reference that points into the target sheet: the replacement, or {@code null} for none. */
+    /** Decides what a reference into the target sheet becomes. */
     @FunctionalInterface
     public interface Change {
+
+        /**
+         * Returns the new reference.
+         *
+         * @param reference a cell or range reference into the target sheet
+         * @return the replacement, or {@code null} to keep the reference
+         */
         Ptg apply(Ptg reference);
     }
 
     /**
-     * Applies {@code change} to every reference into {@code sheet}: in cell formulas on every sheet, except
-     * those on rows {@code skipFirst..skipLast} of {@code sheet} itself, and in named ranges. A named range
-     * is left alone when the change would turn one of its references into a constant.
+     * Changes every reference into a sheet, in the formulas of all sheets and in named ranges. A named range is
+     * left alone when the change would turn one of its references into a constant.
+     *
+     * @param sheet     the sheet whose references change
+     * @param skipFirst first row of {@code sheet} whose formulas are skipped
+     * @param skipLast  last row of {@code sheet} whose formulas are skipped
+     * @param change    what each reference becomes
      */
     public static void rewriteReferences(Sheet sheet, int skipFirst, int skipLast, Change change) {
         if (!(sheet.getWorkbook() instanceof XSSFWorkbook workbook)) {
@@ -69,7 +76,7 @@ public final class FormulaRanges {
             if (name.isFunctionName()) {
                 continue;
             }
-            // Name ranges always carry a sheet name, so only sheet-qualified references are matched.
+            // Named ranges always carry a sheet name, so only sheet-qualified references match.
             Ptg[] ptgs = parse(book, name.getRefersToFormula(), FormulaType.NAMEDRANGE, name.getSheetIndex(), -1);
             if (ptgs != null && apply(ptgs, false, target, change, false)) {
                 name.setRefersToFormula(FormulaRenderer.toFormulaString(book, ptgs));
@@ -78,8 +85,7 @@ public final class FormulaRanges {
     }
 
     /**
-     * A cell formula parsed once and rendered many times with different reference changes: the block
-     * expander writes one template formula into every row generated from it.
+     * A template cell's formula, parsed once and written to every row made from that cell.
      */
     public static final class Template {
 
@@ -100,19 +106,29 @@ public final class FormulaRanges {
             this.rowIndex = rowIndex;
         }
 
-        /** The template formula text, as written in the template. */
+        /**
+         * Returns the formula text as written in the template.
+         *
+         * @return the formula text
+         */
         public String formula() {
             return formula;
         }
 
-        /** Whether the formula has {@code {{…}}} placeholders, which must be filled before it parses. */
+        /**
+         * Tells whether the formula has placeholders, which must be filled before it can be parsed.
+         *
+         * @return {@code true} when the formula contains a placeholder
+         */
         public boolean hasPlaceholders() {
             return formula.contains("{{");
         }
 
         /**
-         * The same cell with its formula text replaced (its placeholders filled), parsed for rendering.
+         * Returns the same cell's formula with new text, such as the text with its placeholders filled.
          *
+         * @param filled the new formula text
+         * @return the parsed formula
          * @throws IllegalArgumentException if the new text is not a valid formula
          */
         public Template withFormula(String filled) {
@@ -127,7 +143,12 @@ public final class FormulaRanges {
             }
         }
 
-        /** Parses the formula in {@code cell}; one that cannot be parsed renders unchanged. */
+        /**
+         * Parses a cell's formula.
+         *
+         * @param cell a formula cell of the template
+         * @return the parsed formula; one that cannot be parsed is written unchanged
+         */
         public static Template of(Cell cell) {
             String formula = cell.getCellFormula();
             Sheet sheet = cell.getSheet();
@@ -140,7 +161,12 @@ public final class FormulaRanges {
             return new Template(formula, ptgs, book, sheet.getSheetName(), index, cell.getRowIndex());
         }
 
-        /** The formula with {@code change} applied to references into its own sheet. */
+        /**
+         * Writes the formula with its references into its own sheet changed.
+         *
+         * @param change what each reference becomes
+         * @return the formula text
+         */
         public String render(Change change) {
             if (ptgs == null) {
                 return formula;
@@ -153,6 +179,7 @@ public final class FormulaRanges {
         }
     }
 
+    /** Parses formula text into tokens; returns {@code null} when it is empty or cannot be parsed. */
     private static Ptg[] parse(XSSFEvaluationWorkbook book, String formula, FormulaType type, int sheetIndex,
                                int rowIndex) {
         if (formula == null || formula.isEmpty()) {
@@ -166,8 +193,8 @@ public final class FormulaRanges {
     }
 
     /**
-     * Applies {@code change} in place and returns whether the result should be written back. On
-     * {@code false} the array may still have been modified, so callers must discard it.
+     * Changes the references in the tokens in place and tells whether the formula should be written back.
+     * On {@code false} the tokens may still have changed, so the caller must discard them.
      */
     private static boolean apply(Ptg[] ptgs, boolean sameSheet, String target, Change change, boolean allowConstants) {
         boolean any = false;
@@ -188,7 +215,7 @@ public final class FormulaRanges {
         return any;
     }
 
-    /** True for a cell or range reference into {@code target}: unqualified on that sheet, or qualified with its name. */
+    /** Tells whether a token is a cell or range reference into the target sheet. */
     private static boolean pointsInto(Ptg ptg, boolean sameSheet, String target) {
         if (ptg instanceof Area3DPxg area) {
             return area.getExternalWorkbookNumber() < 1 && area.getLastSheetName() == null

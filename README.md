@@ -20,7 +20,7 @@ Every example here comes from one report, the **QuickSolver All7 YTD** report: w
 6. [Catch mistakes before release](#6-catch-mistakes-before-release): strict mode, testing a template
 7. [CSV templates](#7-csv-templates): the same placeholders, line by line
 
-**Look things up:** [Recipes](#recipes) · [Template from a filled sample](#create-a-template-from-a-filled-sample) · [Syntax cheat sheet](#syntax-cheat-sheet) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [API](#api)
+**Look things up:** [Recipes](#recipes) · [Template from a filled sample](#create-a-template-from-a-filled-sample) · [Syntax cheat sheet](#syntax-cheat-sheet) · [Logging](#logging) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [API](#api)
 
 ---
 
@@ -590,6 +590,17 @@ Table field names come from the headings: *Standard Premium* becomes `{{dwp.stan
 
 In a [CSV template](#7-csv-templates), read "line" for "row" and "on its own line" for "alone in a cell".
 
+## Logging
+
+The engine logs through the SLF4J API, so its lines go to whatever logger your application uses (Logback, Log4j 2 and so on). It adds no logger of its own. Loggers are named after the classes, all below `com.tx.template`.
+
+| Level | What is logged |
+|---|---|
+| `INFO` | One summary line per render, such as `Excel template all7.xlsx rendered to out.xlsx: 1 sheet, 10 rows in 85 ms`, `CSV template all7.csv.tmpl rendered to all7.csv: 5 lines in 12 ms` or `CSV table written: 3 columns, 2 rows in 4 ms (UTF-8)` |
+| `DEBUG` | The options of a render, and for each sheet its blocks and list tables and how many template rows they became |
+
+Only file names, counts, settings and times are logged, never a value from the data. Errors aren't logged: they reach your code as exceptions, so log them where you catch them. To see the detail, set `com.tx.template` to `debug`; to hide the summary, set it to `warn`.
+
 ## Troubleshooting
 
 Template errors are thrown as `TemplateException` (unchecked), with the cell or line where there is one. Mistakes in the template itself, whatever the data, are a `TemplateSyntaxException`: unclosed or overlapping blocks, and in CSV templates every mistake its `problems()` lists.
@@ -635,4 +646,4 @@ Template errors are thrown as `TemplateException` (unchecked), with the cell or 
 
 The other packages (`excel.block`, `excel.poi`, `data`, `io`) are internal and may change.
 
-**Working on the engine itself:** run `mvn test`. The tests in `src/test/java` are grouped by topic and show further examples of each feature. They all use one report, the report engine's QuickSolver All7 YTD demo: its Excel and CSV templates (copies in `src/test/resources/templates`) and its data (`All7`). A test that needs a feature the report lacks changes cells of the template copy at run time.
+**Working on the engine itself:** run `mvn test`. Classes log with Lombok's `@Slf4j` (`lombok.config` names the field `log`); Lombok runs only while compiling and isn't a dependency of the jar. The compiler checks Javadoc (`-Xdoclint:all,-missing`), so a broken `{@link}` or a wrong `@param` name fails the build. The tests in `src/test/java` are grouped by topic and show further examples of each feature. They all use one report, the report engine's QuickSolver All7 YTD demo: its Excel and CSV templates (copies in `src/test/resources/templates`) and its data (`All7`). A test that needs a feature the report lacks changes cells of the template copy at run time. A file the tests have just written can be held for a moment by Windows (a virus scanner, the search indexer); `RetryingTempDirDeletion`, set in `src/test/resources/junit-platform.properties`, waits for it rather than failing the test.

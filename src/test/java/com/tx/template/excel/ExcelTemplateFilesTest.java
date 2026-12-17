@@ -96,9 +96,9 @@ class ExcelTemplateFilesTest {
         }
     }
 
-    /** A filled All7 report as the sample: its headings name the fields of the list. */
     @Test
     void factoryCanWriteTheTemplateOverItsSample() throws Exception {
+        // A filled All7 report as the sample: its headings name the fields of the list.
         Path sample = tempDir.resolve("sample.xlsx");
         ExcelTemplateEngine.render(All7.templatePath(), sample, All7.data());
 

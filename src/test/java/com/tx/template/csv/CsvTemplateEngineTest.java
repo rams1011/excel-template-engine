@@ -78,9 +78,9 @@ class CsvTemplateEngineTest {
                 """, LF));
     }
 
-    /** As in Excel templates, {{list.field}} also reads the item inside its own block. */
     @Test
     void insideABlockTheListsNameMayBeWritten() {
+        // As in Excel templates, {{list.field}} also reads the item inside its own block.
         assertEquals("01\n02\n", fill("{{#each dwp}}\n{{dwp.COMPANY_CD}}\n{{/each}}", LF));
     }
 
@@ -106,9 +106,9 @@ class CsvTemplateEngineTest {
                 "{{#if dwp}}\nsome\n{{/if}}\n{{#unless dwp}}\nno premiums\n{{/unless}}\n{{#if SNAPSHOT}}\nsnapshot\n{{/if}}", LF));
     }
 
-    /** Each company with its own surcharges. */
     @Test
     void nestedListsAndTheRoot() {
+        // Each company with its own surcharges.
         data.put("dwp", List.of(
                 row("COMPANY_CD", "01", "surcharge", List.of(surcharge("01", "1011.00", "Late filing surcharge"),
                         surcharge("01", "9", "Too late"))),

@@ -37,9 +37,9 @@ class ExcelTemplateDatesTest {
     private static final LocalDateTime AT = LocalDateTime.of(2026, 3, 1, 14, 30);
     private static final ExcelTemplateOptions CST = ExcelTemplateOptions.defaults().zone(All7.CST);
 
-    /** The premium month as each kind of Java date a database or API may give. */
     @Test
     void everyDateTypeInAGeneralCellBecomesAFormattedDate() throws Exception {
+        // The premium month as each kind of Java date a database or API may give.
         List<Object> months = List.of(AT.toLocalDate(), AT, LocalTime.of(14, 30), AT.atZone(All7.CST).toInstant(),
                 OffsetDateTime.of(AT, ZoneOffset.ofHours(-6)), ZonedDateTime.of(AT, All7.CST),
                 java.util.Date.from(AT.atZone(All7.CST).toInstant()), java.sql.Date.valueOf(AT.toLocalDate()),
@@ -87,9 +87,9 @@ class ExcelTemplateDatesTest {
         }
     }
 
-    /** The template's own "Run Date: {{RUN_TIMESTAMP}}" and "YTD Through: {{YTD_THROUGH}}" are dates inside text. */
     @Test
     void datesAsTextInlineInTextCellsAndWithCustomFormats() throws Exception {
+        // The template's own "Run Date: {{RUN_TIMESTAMP}}" and "YTD Through: {{YTD_THROUGH}}" are dates inside text.
         Map<String, Object> data = All7.data();
         data.put("RUN_TIMESTAMP", AT);
         data.put("YTD_THROUGH", AT.toLocalDate());

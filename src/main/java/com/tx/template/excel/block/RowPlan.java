@@ -14,28 +14,34 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The final layout of one sheet, worked out before the sheet is touched, and the mapping from template
- * rows to output rows that formulas, merged cells, conditional formatting and comments go through.
+ * The output rows of one sheet, planned before the sheet changes, and the mapping from template rows to output
+ * rows that formulas, merged cells, conditional formatting and comments use.
  *
- * <p>The template's rows {@code 0..lastRow} become output rows {@code 0..size()-1}, top to bottom:
- * ordinary rows once, {@code #each} bodies once per item, true {@code #if} bodies once, one-row list
- * tables once per item; marker rows disappear. Rows past the template move down by
- * {@code size() - (lastRow + 1)}.</p>
- *
- * <p>Each output row remembers its template row and its iteration path: one {@link Frame} per enclosing
- * block, outermost first. Rows are generated depth-first, so output order is the lexicographic order of
- * the paths' indices; all output rows of one template row that share the first {@code d} indices are
- * therefore contiguous, which lets {@link #range} answer by binary search.</p>
+ * <p>Ordinary rows appear once, {@code #each} bodies and list rows once per item, shown {@code #if} bodies once,
+ * and marker rows not at all. Each output row keeps its template row and its iteration path. Rows are planned
+ * depth-first, so the rows of one template row in one iteration are next to each other, which lets
+ * {@link #range} use a binary search.</p>
  */
 final class RowPlan {
 
     private static final int MAX_ROW = SpreadsheetVersion.EXCEL2007.getLastRowIndex();
 
-    /** One level of iteration: which block, and which item of it ({@code 0} for a true {@code #if}). */
+    /**
+     * One level of iteration.
+     *
+     * @param block the enclosing block
+     * @param index the item of the block; {@code 0} for a shown {@code #if}
+     */
     record Frame(TemplateBlock block, int index) {
     }
 
-    /** One generated row: the template row it copies, the data it is filled with, and its iteration path. */
+    /**
+     * A planned output row.
+     *
+     * @param templateRow the template row it copies
+     * @param data        the values it is filled with
+     * @param path        its iteration path, outermost block first
+     */
     record OutputRow(int templateRow, TemplateData data, List<Frame> path) {
     }
 
@@ -48,8 +54,14 @@ final class RowPlan {
     }
 
     /**
-     * Plans a whole sheet: {@code blocks} are its top-level blocks, {@code tables} maps the template rows
-     * outside blocks that are one-row list tables to their list key.
+     * Plans the output rows of a whole sheet.
+     *
+     * @param lastRow last zero-based row of the template
+     * @param blocks  the sheet's top-level blocks
+     * @param tables  the list key of each row outside blocks that uses a list's fields
+     * @param data    the values for the template
+     * @return the plan
+     * @throws IllegalStateException if the sheet would need more rows than Excel allows
      */
     static RowPlan of(int lastRow, List<TemplateBlock> blocks, Map<Integer, String> tables, TemplateData data) {
         RowPlan plan = new RowPlan(lastRow);
@@ -73,6 +85,7 @@ final class RowPlan {
         return plan;
     }
 
+    /** Plans a block: each item of an {@code #each}, or the body of a shown {@code #if} or {@code #unless}. */
     private void block(TemplateBlock block, TemplateData data, List<Frame> path) {
         data.at(block.openRow(), block.openColumn());
         if (block.type() == TemplateBlock.Type.EACH) {
@@ -86,7 +99,7 @@ final class RowPlan {
         }
     }
 
-    /** Emits body rows in order, descending into child blocks where their open marker sits. */
+    /** Plans a block body's rows in order, planning nested blocks where they start. */
     private void body(TemplateBlock block, TemplateData data, List<Frame> path) {
         List<TemplateBlock> children = block.children();
         int child = 0;
@@ -103,11 +116,10 @@ final class RowPlan {
     }
 
     /**
-     * A one-row list table: the row once per item. An empty list keeps the row once, with the list's
-     * placeholders blank, so the table header is not left dangling.
+     * Plans a row that uses a list's fields: once per item. An empty list keeps the row once with blank values.
      */
     private void table(int row, String listKey, TemplateData data) {
-        // Marker rows are virtual here: only the block's identity matters, for iteration paths.
+        // The block has no marker rows; it exists only to give the rows an iteration path.
         TemplateBlock table = new TemplateBlock(TemplateBlock.Type.EACH, listKey, row - 1, 0, row + 1, 0, List.of());
         List<?> items = data.listAt(listKey);
         if (items.isEmpty()) {
@@ -119,11 +131,13 @@ final class RowPlan {
         }
     }
 
+    /** Adds an output row. */
     private void emit(int templateRow, TemplateData data, List<Frame> path) {
         byTemplateRow.computeIfAbsent(templateRow, key -> new ArrayList<>()).add(rows.size());
         rows.add(new OutputRow(templateRow, data, path));
     }
 
+    /** Returns the path with one more level. */
     private static List<Frame> append(List<Frame> path, Frame frame) {
         List<Frame> next = new ArrayList<>(path.size() + 1);
         next.addAll(path);
@@ -131,28 +145,33 @@ final class RowPlan {
         return List.copyOf(next);
     }
 
+    /** Returns the number of output rows. */
     int size() {
         return rows.size();
     }
 
+    /** Returns output row {@code k}. */
     OutputRow row(int k) {
         return rows.get(k);
     }
 
-    /** Output rows generated from {@code templateRow}, in order. */
+    /** Returns the output rows made from a template row, in order. */
     List<Integer> outputsOf(int templateRow) {
         return byTemplateRow.getOrDefault(templateRow, List.of());
     }
 
-    /** How far rows below the template move. */
+    /** Returns how far the rows below the template move. */
     private int shift() {
         return rows.size() - (lastTemplateRow + 1);
     }
 
     /**
-     * First and last output rows generated from {@code templateRow} as seen from {@code source}: only the
-     * iteration {@code source} is in, for every block the two share; all iterations of the others. A source
-     * outside every block (empty path) sees them all. Returns {@code null} when there are none.
+     * Finds the first and last output rows made from a template row, as seen from another row. For each block the
+     * two share, only the source's own iteration counts.
+     *
+     * @param templateRow the template row
+     * @param source      iteration path of the row looking; empty to see every iteration
+     * @return the first and last output rows, or {@code null} when there are none
      */
     int[] range(int templateRow, List<Frame> source) {
         List<Integer> outputs = byTemplateRow.get(templateRow);
@@ -177,7 +196,7 @@ final class RowPlan {
         return new int[] {outputs.get(from), outputs.get(to - 1)};
     }
 
-    /** First index whose leading {@code depth} indices compare {@code >=} (or {@code >} when {@code after}) to {@code source}'s. */
+    /** Binary search for the first output whose leading path indices are at or after (or just after) the source's. */
     private int bound(List<Integer> outputs, List<Frame> source, int depth, boolean after) {
         int low = 0;
         int high = outputs.size();
@@ -193,6 +212,7 @@ final class RowPlan {
         return low;
     }
 
+    /** Compares the first {@code depth} item indices of two paths. */
     private static int compare(List<Frame> path, List<Frame> source, int depth) {
         for (int i = 0; i < depth; i++) {
             int cmp = Integer.compare(path.get(i).index(), source.get(i).index());
@@ -204,8 +224,11 @@ final class RowPlan {
     }
 
     /**
-     * Rows {@code first..last} of the template seen from outside every block, for ranges such as
-     * conditional formatting: the output rows they now cover, or {@code null} when nothing is left.
+     * Maps a range of template rows, seen from outside every block, such as a conditional formatting range.
+     *
+     * @param first first template row
+     * @param last  last template row
+     * @return the first and last output rows covered, or {@code null} when none are left
      */
     int[] mapRows(int first, int last) {
         AreaPtg area = new AreaPtg(first, last, 0, 0, false, false, false, false);
@@ -217,18 +240,12 @@ final class RowPlan {
     }
 
     /**
-     * Maps one template-sheet reference to the output layout, as seen from {@code source}.
+     * Maps a reference into the template sheet to the output rows. A relative row stays in the source's iteration;
+     * a {@code $} row sees every iteration. A range covers every output row made from its rows, and a reference
+     * with no output rows left becomes {@code 0}.
      *
-     * <ul>
-     *   <li>A relative row maps within {@code source}'s iteration; a {@code $}-anchored row is seen from
-     *   outside, so it reaches every iteration ({@code SUM($C$5:C5)} keeps running from the first item).</li>
-     *   <li>A range end maps to the first (start) or last (end) output row it covers, so a total over a
-     *   repeated row covers every generated row. Rows below the template move down with it.</li>
-     *   <li>A single cell with several output rows maps to the first. A reference left with no output rows
-     *   (empty list, false {@code #if}, a marker row) becomes {@code 0}; a range that kept some rows is
-     *   trimmed to them.</li>
-     * </ul>
-     *
+     * @param reference a cell or range reference into the template sheet
+     * @param source    iteration path of the formula's row; empty for a formula outside every block
      * @return the replacement, or {@code null} when the reference does not change
      */
     Ptg map(Ptg reference, List<Frame> source) {
@@ -285,12 +302,12 @@ final class RowPlan {
         return area;
     }
 
-    /** Rows past the template move with it; a whole-column end stays at the sheet's last row. */
+    /** Moves a row below the template; a whole-column end stays at the sheet's last row. */
     private static int moved(int row, int shift) {
         return row == MAX_ROW ? row : Math.min(MAX_ROW, row + shift);
     }
 
-    /** The first (or last) output row generated from any template row in {@code low..high}. */
+    /** Returns the first (or last) output row made from any template row from {@code low} to {@code high}. */
     private Integer edge(int low, int high, List<Frame> source, boolean first) {
         Integer best = null;
         for (int row = low; row <= high; row++) {
