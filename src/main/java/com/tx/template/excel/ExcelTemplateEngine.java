@@ -30,7 +30,7 @@ import java.nio.file.Path;
  * <p>Scalar placeholders use {@code {{key}}} or {@code {{nested.key}}}. Visible block markers
  * {@code {{#each path}}} / {@code {{/each}}} and {@code {{#if path}}} / {@code {{/if}}} expand
  * or hide the rows between them (the area). A row that references a list key such as
- * {@code {{items.name}}} and is not inside {@code {{#each}}} is still treated as a single-row
+ * {@code {{dwp.COMPANY_CD}}} and is not inside {@code {{#each}}} is still treated as a single-row
  * table prototype. Excel print header and footer left/center/right are replaced the same way.</p>
  */
 public final class ExcelTemplateEngine {

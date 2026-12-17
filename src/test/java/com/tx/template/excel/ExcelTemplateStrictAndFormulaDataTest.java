@@ -1,24 +1,21 @@
 package com.tx.template.excel;
 
-import com.tx.template.exception.TemplateException;
+import com.tx.template.All7;
 import com.tx.template.exception.MissingTemplateDataException;
-import org.apache.poi.ss.usermodel.Cell;
+import com.tx.template.exception.TemplateException;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.ss.usermodel.WorkbookFactory;
-import org.apache.poi.xssf.usermodel.XSSFCell;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.tx.template.All7.shown;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,126 +24,92 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ExcelTemplateStrictAndFormulaDataTest {
 
     private static final String ATTACK = "1)+HYPERLINK(\"http://evil\",\"x\")";
+    private static final String QUOTED_ATTACK = "(\"1)+HYPERLINK(\"\"http://evil\"\",\"\"x\"\")\")";
 
     @Test
     void textValueInAFormulaCannotAddFormulaCode() throws Exception {
-        XSSFWorkbook template = new XSSFWorkbook();
-        formula(template.createSheet("S").createRow(0).createCell(0), "{{price}}*2");
-        try (Workbook out = render(template, Map.of("price", ATTACK))) {
-            assertEquals("(\"1)+HYPERLINK(\"\"http://evil\"\",\"\"x\"\")\")*2",
-                    out.getSheetAt(0).getRow(0).getCell(0).getCellFormula());
+        Map<String, Object> data = All7.data();
+        data.put("YTD_THROUGH", ATTACK);
+        try (Workbook out = All7.render(All7.workbook("F4", "={{YTD_THROUGH}}*2"), data)) {
+            assertEquals(QUOTED_ATTACK + "*2", out.getSheetAt(0).getRow(3).getCell(5).getCellFormula());
         }
     }
 
     @Test
     void valuesBecomeTypedLiteralsAndQuotesAreEscapedInsideText() throws Exception {
-        XSSFWorkbook template = new XSSFWorkbook();
-        Row row = template.createSheet("S").createRow(0);
-        formula(row.createCell(0), "IF({{flag}},{{rate}}*{{qty}},\"Dear {{name}}\")");
-        formula(row.createCell(1), "{{day}}+1");
-        formula(row.createCell(2), "LEN({{note}})");
-        String note = "x".repeat(300);
-        try (Workbook out = render(template, Map.of("flag", true, "rate", -1.5, "qty", 3,
-                "name", "O\"Neil", "day", LocalDate.of(2026, 1, 2), "note", note))) {
-            Row result = out.getSheetAt(0).getRow(0);
-            assertEquals("IF(TRUE,(-1.5)*3,\"Dear O\"\"Neil\")", result.getCell(0).getCellFormula());
-            assertEquals("46024+1", result.getCell(1).getCellFormula());
-            assertEquals("LEN((\"" + "x".repeat(255) + "\"&\"" + "x".repeat(45) + "\"))",
-                    result.getCell(2).getCellFormula());
+        String text = "x".repeat(300);
+        Map<String, Object> data = All7.data();
+        data.putAll(Map.of("SNAPSHOT", true, "DIA_RATE", -1.5, "REPORT_MONTH", 3, "ACCOUNT_NAME", "O\"Neil",
+                "YTD_START", LocalDate.of(2026, 1, 2), "SURCHARGE_TEXT", text));
+        try (Workbook out = All7.render(All7.workbook(
+                "F4", "=IF({{SNAPSHOT}},{{DIA_RATE}}*{{REPORT_MONTH}},\"Dear {{ACCOUNT_NAME}}\")",
+                "G4", "={{YTD_START}}+1",
+                "H4", "=LEN({{SURCHARGE_TEXT}})"), data)) {
+            Row result = out.getSheetAt(0).getRow(3);
+            assertEquals("IF(TRUE,(-1.5)*3,\"Dear O\"\"Neil\")", result.getCell(5).getCellFormula());
+            assertEquals("46024+1", result.getCell(6).getCellFormula());
+            assertEquals("LEN((\"" + "x".repeat(255) + "\"&\"" + "x".repeat(45) + "\"))", result.getCell(7).getCellFormula());
         }
     }
 
     @Test
     void formulaPlaceholdersAreFilledInRepeatedRowsToo() throws Exception {
-        XSSFWorkbook template = new XSSFWorkbook();
-        Sheet sheet = template.createSheet("S");
-        sheet.createRow(0).createCell(0).setCellValue("Qty");
-        Row row = sheet.createRow(1);
-        row.createCell(0).setCellValue("{{items.qty}}");
-        formula(row.createCell(1), "A2*{{rate}}&{{items.unit}}");
-        List<Map<String, Object>> items = List.of(Map.of("qty", 2, "unit", ATTACK), Map.of("qty", 5, "unit", "kg"));
-        try (Workbook out = render(template, Map.of("rate", 3, "items", items))) {
+        Map<String, Object> data = All7.data();
+        data.put("dwp", List.of(All7.dwp(ATTACK, "2", "2.36"), All7.dwp("02", "5", "2.38")));
+        try (Workbook out = All7.render(All7.workbook("F8", "=C8*{{REPORT_MONTH}}&{{dwp.COMPANY_CD}}"), data)) {
             Sheet result = out.getSheetAt(0);
-            assertEquals("A2*3&(\"1)+HYPERLINK(\"\"http://evil\"\",\"\"x\"\")\")", result.getRow(1).getCell(1).getCellFormula());
-            assertEquals("A3*3&(\"kg\")", result.getRow(2).getCell(1).getCellFormula());
+            assertEquals("C7*10&" + QUOTED_ATTACK, result.getRow(6).getCell(5).getCellFormula());
+            assertEquals("C8*10&(\"02\")", result.getRow(7).getCell(5).getCellFormula());
         }
     }
 
     @Test
     void formulaThatIsInvalidOnceFilledNamesItsCell() {
-        XSSFWorkbook template = new XSSFWorkbook();
-        formula(template.createSheet("S").createRow(2).createCell(1), "{{a}}{{b}}");
+        Map<String, Object> data = All7.data();
+        data.put("ACCOUNT_NAME", "y");
         TemplateException error = assertThrows(TemplateException.class,
-                () -> render(template, Map.of("a", "x", "b", "y")));
-        assertTrue(error.getMessage().contains("S!B3"), error.getMessage());
+                () -> All7.render(All7.workbook("F4", "={{YTD_THROUGH}}{{ACCOUNT_NAME}}"), data));
+        assertTrue(error.getMessage().contains(All7.SHEET + "!F4"), error.getMessage());
     }
 
     @Test
     void strictModeListsEveryMissingKeyWithWhereItIsUsed() {
-        XSSFWorkbook template = new XSSFWorkbook();
-        Sheet sheet = template.createSheet("S");
-        sheet.getFooter().setCenter("{{footerText}}");
-        sheet.createRow(0).createCell(0).setCellValue("{{titel}}");
-        Row table = sheet.createRow(1);
-        table.createCell(0).setCellValue("{{items.name}}");
-        table.createCell(1).setCellValue("{{items.price}}");
-        sheet.createRow(2).createCell(0).setCellValue("{{#if showNotes}}");
-        sheet.createRow(3).createCell(0).setCellValue("note {{nullable}}");
-        sheet.createRow(4).createCell(0).setCellValue("{{/if}}");
-        Map<String, Object> data = new HashMap<>();
-        data.put("title", "Report");
-        data.put("nullable", null);
-        data.put("items", List.of(Map.of("name", "a", "price", 1), Map.of("name", "b")));
+        XSSFWorkbook template = All7.workbook("A3", "Run Date: {{RUN_TIMESTMP}}",
+                "A13", "{{#if SHOW_SURCHARGE_NOTE}}", "A15", "{{/if}}");
+        template.getSheetAt(0).getFooter().setCenter("{{ACCOUNT_NAME}}");
+        Map<String, Object> data = All7.data();
+        data.put("YTD_THROUGH", null);
+        data.put("dwp", List.of(All7.dwp("01", "1", "2.36"), All7.row("COMPANY_CD", "02", "WRITTEN_PREMIUM", new BigDecimal("2"))));
 
         MissingTemplateDataException error = assertThrows(MissingTemplateDataException.class,
-                () -> render(template, data, ExcelTemplateOptions.defaults().strict(true)));
+                () -> All7.render(template, data, ExcelTemplateOptions.defaults().strict(true)));
         Map<String, String> expected = new LinkedHashMap<>();
-        expected.put("footerText", "S header/footer");
-        expected.put("titel", "S!A1");
-        expected.put("items.price", "S!B2");
-        expected.put("showNotes", "S!A3");
+        expected.put("ACCOUNT_NAME", All7.SHEET + " header/footer");
+        expected.put("RUN_TIMESTMP", All7.SHEET + "!A3");
+        expected.put("dwp.DIA_RATE", All7.SHEET + "!D8");
+        expected.put("SHOW_SURCHARGE_NOTE", All7.SHEET + "!A13");
         assertEquals(expected, error.missing());
     }
 
     @Test
     void strictModeAcceptsNullValuesAndTheBlankRowOfAnEmptyTable() throws Exception {
-        XSSFWorkbook template = new XSSFWorkbook();
-        Sheet sheet = template.createSheet("S");
-        sheet.createRow(0).createCell(0).setCellValue("{{title}}");
-        Row table = sheet.createRow(1);
-        table.createCell(0).setCellValue("{{items.name}}");
-        table.createCell(1).setCellValue("{{price}}");
-        Map<String, Object> data = new HashMap<>();
-        data.put("title", null);
-        data.put("items", List.of());
-        try (Workbook out = render(template, data, ExcelTemplateOptions.defaults().strict(true))) {
-            assertEquals(2, out.getSheetAt(0).getPhysicalNumberOfRows());
+        Map<String, Object> data = All7.data();
+        data.put("RUN_TIMESTAMP", null);
+        data.put("dwp", List.of());
+        try (Workbook out = All7.render(All7.listRows(
+                new String[] {"{{dwp.COMPANY_CD}}", "DWP", "{{dwp.WRITTEN_PREMIUM}}", "{{DIA_RATE}}"}),
+                data, ExcelTemplateOptions.defaults().strict(true))) {
+            Sheet sheet = out.getSheetAt(0);
+            assertEquals(List.of("Run Date: "), shown(sheet, 2, 1));
+            assertEquals(6, sheet.getLastRowNum());
+            assertEquals(List.of("", "DWP", "", ""), shown(sheet, 6, 4), "placeholders cleared, fixed text kept");
         }
     }
 
     @Test
     void lenientModeStillRendersMissingKeysBlank() throws Exception {
-        XSSFWorkbook template = new XSSFWorkbook();
-        template.createSheet("S").createRow(0).createCell(0).setCellValue("Hi {{titel}}");
-        try (Workbook out = render(template, Map.of())) {
-            assertEquals("Hi ", out.getSheetAt(0).getRow(0).getCell(0).getStringCellValue());
+        try (Workbook out = All7.render(All7.workbook("A3", "Run Date: {{RUN_TIMESTMP}}"), All7.data())) {
+            assertEquals("Run Date: ", out.getSheetAt(0).getRow(2).getCell(0).getStringCellValue());
         }
-    }
-
-    /** Stores formula text as Excel would, without POI parsing it (placeholders are not valid formula). */
-    private static void formula(Cell cell, String formula) {
-        ((XSSFCell) cell).getCTCell().addNewF().setStringValue(formula);
-    }
-
-    private static Workbook render(XSSFWorkbook template, Map<String, ?> data) throws Exception {
-        return render(template, data, ExcelTemplateOptions.defaults());
-    }
-
-    private static Workbook render(XSSFWorkbook template, Map<String, ?> data, ExcelTemplateOptions options)
-            throws Exception {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        template.write(bytes);
-        byte[] rendered = ExcelTemplateEngine.render(new ByteArrayInputStream(bytes.toByteArray()), data, options);
-        return WorkbookFactory.create(new ByteArrayInputStream(rendered));
     }
 }

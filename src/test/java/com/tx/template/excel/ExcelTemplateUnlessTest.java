@@ -1,19 +1,15 @@
 package com.tx.template.excel;
 
+import com.tx.template.All7;
 import com.tx.template.exception.TemplateException;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.ss.usermodel.WorkbookFactory;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static com.tx.template.All7.listColumn;
+import static com.tx.template.All7.surcharge;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,74 +17,39 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** {@code {{#unless}}}: rows shown only when a value is false, empty or missing. */
 class ExcelTemplateUnlessTest {
 
-    private static final String[][] SURCHARGE_SECTION = {
-            {"{{#each surcharge}}"},
-            {"{{surcharge.text}}"},
-            {"{{/each}}"},
-            {"{{#unless surcharge}}"},
-            {"No surcharges for this period"},
-            {"{{/unless}}"},
-            {"end"}};
-
     @Test
-    void messageShowsOnlyWhenTheListIsEmpty() throws Exception {
-        try (Workbook out = render(template(SURCHARGE_SECTION), Map.of("surcharge", List.of()))) {
-            assertEquals(List.of("No surcharges for this period", "end"), column(out));
+    void theMessageShowsOnlyWhenThereAreNoSurcharges() throws Exception {
+        Map<String, Object> data = All7.data();
+        data.put("surcharge", List.of());
+        try (Workbook out = All7.render(All7.workbook(), data)) {
+            assertEquals(List.of("DWP", "DWP", "No surcharges for YTD through 10/2026"), listColumn(out.getSheetAt(0), 1));
         }
-        try (Workbook out = render(template(SURCHARGE_SECTION),
-                Map.of("surcharge", List.of(Map.of("text", "Late filing"), Map.of("text", "Audit"))))) {
-            assertEquals(List.of("Late filing", "Audit", "end"), column(out));
+        try (Workbook out = All7.render(All7.workbook(), All7.data())) {
+            assertEquals(List.of("DWP", "DWP", "SURCHARGE", "SURCHARGE"), listColumn(out.getSheetAt(0), 1));
         }
     }
 
     @Test
     void unlessWorksPerItemInsideEach() throws Exception {
-        try (Workbook out = render(template(
-                new String[] {"{{#each people}}"},
-                new String[] {"{{people.name}}"},
-                new String[] {"{{#unless people.email}}"},
-                new String[] {"(no email on file)"},
+        Map<String, Object> data = All7.data();
+        data.put("surcharge", List.of(surcharge("01", "1011.00", "Late filing surcharge"), surcharge("02", "595.50", "")));
+        try (Workbook out = All7.render(All7.listRows(
+                new String[] {"{{#each surcharge}}"},
+                new String[] {"{{CO_CODE}}", "SURCHARGE", "{{SURCHARGE_AMT}}", "", "{{SURCHARGE_TEXT}}"},
+                new String[] {"{{#unless surcharge.SURCHARGE_TEXT}}"},
+                new String[] {"", "(no surcharge text on file)"},
                 new String[] {"{{/unless}}"},
-                new String[] {"{{/each}}"}), Map.of("people", List.of(
-                Map.of("name", "Ann", "email", "ann@example.com"), Map.of("name", "Bo", "email", ""))))) {
-            assertEquals(List.of("Ann", "Bo", "(no email on file)"), column(out));
+                new String[] {"{{/each}}"}), data)) {
+            assertEquals(List.of("01", "02", ""), listColumn(out.getSheetAt(0), 0));
+            assertEquals(List.of("SURCHARGE", "SURCHARGE", "(no surcharge text on file)"), listColumn(out.getSheetAt(0), 1));
         }
     }
 
     @Test
     void unlessMustBeClosedByUnless() {
-        TemplateException error = assertThrows(TemplateException.class, () -> render(template(
-                new String[] {"{{#unless flag}}"},
-                new String[] {"x"},
-                new String[] {"{{/if}}"}), Map.of("flag", false)));
+        TemplateException error = assertThrows(TemplateException.class,
+                () -> All7.render(All7.workbook("A15", "{{/if}}"), All7.data()));
         assertTrue(error.getMessage().contains("{{#unless}}") && error.getMessage().contains("{{/if}}"),
                 error.getMessage());
-    }
-
-    private static List<String> column(Workbook workbook) {
-        List<String> values = new ArrayList<>();
-        for (Row row : workbook.getSheetAt(0)) {
-            values.add(row.getCell(0).getStringCellValue());
-        }
-        return values;
-    }
-
-    private static XSSFWorkbook template(String[]... rows) {
-        XSSFWorkbook workbook = new XSSFWorkbook();
-        Sheet sheet = workbook.createSheet("S");
-        for (int r = 0; r < rows.length; r++) {
-            Row row = sheet.createRow(r);
-            for (int c = 0; c < rows[r].length; c++) {
-                row.createCell(c).setCellValue(rows[r][c]);
-            }
-        }
-        return workbook;
-    }
-
-    private static Workbook render(XSSFWorkbook template, Object data) throws Exception {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        template.write(bytes);
-        byte[] rendered = ExcelTemplateEngine.render(new ByteArrayInputStream(bytes.toByteArray()), data);
-        return WorkbookFactory.create(new ByteArrayInputStream(rendered));
     }
 }

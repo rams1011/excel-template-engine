@@ -1,6 +1,6 @@
 package com.tx.template.excel;
 
-import org.apache.poi.ss.usermodel.CellStyle;
+import com.tx.template.All7;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -9,8 +9,8 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -27,10 +27,11 @@ class ExcelTemplateConcurrencyTest {
 
     private static final int THREADS = 8;
     private static final int RENDERS_PER_THREAD = 20;
+    private static final DateTimeFormatter TEXT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     @Test
     void concurrentRendersEachGetTheirOwnValues() throws Exception {
-        byte[] template = template();
+        byte[] template = All7.bytes(All7.workbook());
         ExecutorService pool = Executors.newFixedThreadPool(THREADS);
         try {
             List<Future<Void>> results = new ArrayList<>();
@@ -53,63 +54,42 @@ class ExcelTemplateConcurrencyTest {
 
     @Test
     void diagnosticCellTextFormatsNumbersAndKeepsTextAndFormulas() throws Exception {
-        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
-            Row row = workbook.createSheet("S").createRow(0);
-            row.createCell(0).setCellValue(1250.5);
-            row.createCell(1).setCellValue("{{title}}");
-            row.createCell(2).setCellFormula("A1*2");
-            row.createCell(3).setCellValue(true);
-            row.createCell(4);
-            assertEquals("1250.5", ExcelTemplateEngine.cellText(row.getCell(0)));
-            assertEquals("{{title}}", ExcelTemplateEngine.cellText(row.getCell(1)));
-            assertEquals("A1*2", ExcelTemplateEngine.cellText(row.getCell(2)));
-            assertEquals("TRUE", ExcelTemplateEngine.cellText(row.getCell(3)));
-            assertNull(ExcelTemplateEngine.cellText(row.getCell(4)));
+        try (XSSFWorkbook workbook = All7.workbook()) {
+            Row row = workbook.getSheetAt(0).getRow(7);
+            row.createCell(5).setCellValue(150000.5);
+            row.createCell(6).setCellFormula("C8*D8");
+            row.createCell(7).setCellValue(true);
+            assertEquals("{{dwp.COMPANY_CD}}", ExcelTemplateEngine.cellText(row.getCell(0)));
+            assertNull(ExcelTemplateEngine.cellText(row.getCell(4)), "E8 is a styled blank cell");
+            assertEquals("150000.5", ExcelTemplateEngine.cellText(row.getCell(5)));
+            assertEquals("C8*D8", ExcelTemplateEngine.cellText(row.getCell(6)));
+            assertEquals("TRUE", ExcelTemplateEngine.cellText(row.getCell(7)));
         }
     }
 
+    /** Run n has its own run time, YTD text, number of companies, premiums and surcharge text. */
     private static void renderAndCheck(byte[] template, int n) throws Exception {
-        List<Map<String, Object>> items = new ArrayList<>();
+        Map<String, Object> data = All7.data();
+        LocalDateTime run = All7.RUN_TIMESTAMP.plusDays(n % 365);
+        List<Map<String, Object>> dwp = new ArrayList<>();
         for (int i = 0; i <= n % 5; i++) {
-            items.add(Map.of("name", "item-" + n + "-" + i, "amount", n * 10 + i));
+            dwp.add(All7.dwp(String.format("%02d", i + 1), String.valueOf(n * 10 + i), "2.36"));
         }
-        byte[] rendered = ExcelTemplateEngine.render(new ByteArrayInputStream(template), Map.of(
-                "title", "Report " + n,
-                "day", LocalDate.of(2026, 1, 1).plusDays(n % 365),
-                "items", items));
+        data.put("RUN_TIMESTAMP", run);
+        data.put("YTD_THROUGH", "run " + n);
+        data.put("dwp", dwp);
+        data.put("surcharge", List.of(All7.surcharge("01", "1", "Surcharge " + n)));
+        byte[] rendered = ExcelTemplateEngine.render(new ByteArrayInputStream(template), data);
         try (Workbook out = WorkbookFactory.create(new ByteArrayInputStream(rendered))) {
             Sheet sheet = out.getSheetAt(0);
-            assertEquals("Report " + n, sheet.getRow(0).getCell(0).getStringCellValue());
-            assertEquals(LocalDate.of(2026, 1, 1).plusDays(n % 365),
-                    sheet.getRow(0).getCell(1).getLocalDateTimeCellValue().toLocalDate());
-            assertEquals(42.0, sheet.getRow(1).getCell(0).getNumericCellValue());
-            for (int i = 0; i < items.size(); i++) {
-                Row row = sheet.getRow(2 + i);
-                assertEquals("item-" + n + "-" + i, row.getCell(0).getStringCellValue());
-                assertEquals(n * 10 + i, row.getCell(1).getNumericCellValue());
+            assertEquals("Run Date: " + TEXT.format(run), sheet.getRow(2).getCell(0).getStringCellValue());
+            assertEquals("YTD Through: run " + n, sheet.getRow(3).getCell(0).getStringCellValue());
+            for (int i = 0; i < dwp.size(); i++) {
+                Row row = sheet.getRow(All7.FIRST_LIST_ROW + i);
+                assertEquals(String.format("%02d", i + 1), row.getCell(0).getStringCellValue());
+                assertEquals(n * 10 + i, row.getCell(2).getNumericCellValue());
             }
-            assertEquals("Total", sheet.getRow(2 + items.size()).getCell(0).getStringCellValue());
-        }
-    }
-
-    /** Text, a date-formatted placeholder, a plain number, a list table and a row below it. */
-    private static byte[] template() throws Exception {
-        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
-            Sheet sheet = workbook.createSheet("S");
-            CellStyle date = workbook.createCellStyle();
-            date.setDataFormat(workbook.getCreationHelper().createDataFormat().getFormat("dd-mmm-yyyy"));
-            Row top = sheet.createRow(0);
-            top.createCell(0).setCellValue("{{title}}");
-            top.createCell(1).setCellValue("{{day}}");
-            top.getCell(1).setCellStyle(date);
-            sheet.createRow(1).createCell(0).setCellValue(42);
-            Row items = sheet.createRow(2);
-            items.createCell(0).setCellValue("{{items.name}}");
-            items.createCell(1).setCellValue("{{items.amount}}");
-            sheet.createRow(3).createCell(0).setCellValue("Total");
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            workbook.write(out);
-            return out.toByteArray();
+            assertEquals("Surcharge " + n, sheet.getRow(All7.FIRST_LIST_ROW + dwp.size()).getCell(4).getStringCellValue());
         }
     }
 }

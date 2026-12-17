@@ -3,9 +3,12 @@
 Design a report in Excel, put `{{placeholders}}` where the data goes, and fill it from Java. Your fonts, borders, number formats and formulas stay as you designed them. CSV files work the same way, from a text template with the same placeholders.
 
 ```java
-ExcelTemplateEngine.render(Path.of("sales-template.xlsx"), Path.of("sales.xlsx"), data);
-CsvTemplateEngine.render(Path.of("sales.csv.tmpl"), Path.of("sales.csv"), data, CsvTemplateOptions.defaults());
+ExcelTemplateEngine.render(Path.of("quicksolver-all7-ytd.xlsx"), Path.of("quicksolver_all7_ytd_202610.xlsx"), data);
+CsvTemplateEngine.render(Path.of("quicksolver-all7-ytd.csv.tmpl"), Path.of("quicksolver_all7_ytd_202610.csv"), data,
+        CsvTemplateOptions.defaults());
 ```
+
+Every example here comes from one report, the **QuickSolver All7 YTD** report: written premium (`dwp`) and surcharges (`surcharge`) per company for the year to date, with parameters such as `YTD_THROUGH`.
 
 **The journey**
 
@@ -41,24 +44,25 @@ Then add it to your project. Apache POI comes with it.
 
 ## 2. Generate your first report
 
-**Step 1: create the template.** In Excel, type this into a new workbook, format it however you like, and save it as `sales-template.xlsx`:
+**Step 1: create the template.** In Excel, type this into a new workbook, format it however you like, and save it as `all7-premium.xlsx`:
 
 | | A | B | C | D |
 |---|---|---|---|---|
-| **1** | `{{company.name}} sales report` | | | |
-| **2** | `Period` | `{{period}}` | | |
+| **1** | `QuickSolver-All7 premium report` | | | |
+| **2** | `YTD Through` | `{{YTD_THROUGH}}` | | |
 | **3** | | | | |
-| **4** | `Item` | `Qty` | `Price` | `Amount` |
-| **5** | `{{items.name}}` | `{{items.qty}}` | `{{items.price}}` | `=B5*C5` |
-| **6** | `Total` | | | `=SUM(D5:D5)` |
+| **4** | `Company Code` | `Written Premium` | `DIA Rate` | `DIA Amount` |
+| **5** | `{{dwp.COMPANY_CD}}` | `{{dwp.WRITTEN_PREMIUM}}` | `{{dwp.DIA_RATE}}` | `=B5*C5/100` |
+| **6** | `Total` | `=SUM(B5:B5)` | | `=SUM(D5:D5)` |
 
-Row 5 is the only table row you design. It repeats once per item.
+Row 5 is the only table row you design. It repeats once per company.
 
 **Step 2: fill it.**
 
 ```java
 import com.tx.template.excel.ExcelTemplateEngine;
 
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -66,30 +70,29 @@ import java.util.Map;
 public class FirstReport {
     public static void main(String[] args) {
         Map<String, Object> data = Map.of(
-                "company", Map.of("name", "Acme"),
-                "period", "Sep 2026",
-                "items", List.of(
-                        Map.of("name", "Laptop", "qty", 2, "price", 700),
-                        Map.of("name", "Mouse", "qty", 5, "price", 20.5)));
+                "YTD_THROUGH", "10/2026",
+                "dwp", List.of(
+                        Map.of("COMPANY_CD", "01", "WRITTEN_PREMIUM", new BigDecimal("150000.50"), "DIA_RATE", new BigDecimal("2.36")),
+                        Map.of("COMPANY_CD", "02", "WRITTEN_PREMIUM", new BigDecimal("80000.00"), "DIA_RATE", new BigDecimal("2.38"))));
 
-        ExcelTemplateEngine.render(Path.of("sales-template.xlsx"), Path.of("sales.xlsx"), data);
+        ExcelTemplateEngine.render(Path.of("all7-premium.xlsx"), Path.of("all7-premium-202610.xlsx"), data);
     }
 }
 ```
 
-**Step 3: open `sales.xlsx`.**
+**Step 3: open `all7-premium-202610.xlsx`.**
 
 | | A | B | C | D |
 |---|---|---|---|---|
-| **1** | `Acme sales report` | | | |
-| **2** | `Period` | `Sep 2026` | | |
+| **1** | `QuickSolver-All7 premium report` | | | |
+| **2** | `YTD Through` | `10/2026` | | |
 | **3** | | | | |
-| **4** | `Item` | `Qty` | `Price` | `Amount` |
-| **5** | `Laptop` | `2` | `700` | `=B5*C5` → 1400 |
-| **6** | `Mouse` | `5` | `20.5` | `=B6*C6` → 102.5 |
-| **7** | `Total` | | | `=SUM(D5:D6)` → 1502.5 |
+| **4** | `Company Code` | `Written Premium` | `DIA Rate` | `DIA Amount` |
+| **5** | `01` | `150000.5` | `2.36` | `=B5*C5/100` → 3540.01 |
+| **6** | `02` | `80000` | `2.38` | `=B6*C6/100` → 1904 |
+| **7** | `Total` | `=SUM(B5:B6)` → 230000.5 | | `=SUM(D5:D6)` → 5444.01 |
 
-The row formula was adjusted for each item, and the total grew to cover both rows.
+The row formula was adjusted for each company, and the totals grew to cover both rows.
 
 ## 3. Design the template
 
@@ -99,9 +102,9 @@ Every sheet in the workbook is filled, all from the same data.
 
 | In the cell | Reads |
 |---|---|
-| `{{title}}` | `title` |
-| `{{company.name}}` | `name` inside `company` (any depth) |
-| `Period: {{from}} to {{to}}` | several values inside text |
+| `{{YTD_THROUGH}}` | `YTD_THROUGH` |
+| `{{totals.COMPANIES}}` | `COMPANIES` inside `totals` (any depth) |
+| `YTD {{YTD_START}} to {{YTD_END}}` | several values inside text |
 
 - Names are **case-insensitive** and use letters, digits and `_`. They can't start with a digit or contain spaces or hyphens, so alias a column such as `Policy No` in your SQL.
 - A cell holding **only** one placeholder receives a real number, date or boolean. A cell with other text around the placeholder becomes text.
@@ -112,8 +115,8 @@ Every sheet in the workbook is filled, all from the same data.
 Use this when each item takes exactly one row. Design one row with `{{list.field}}` placeholders, as row 5 above. No markers are needed.
 
 - The **whole sheet row** repeats, including fixed text, styles and formulas, and everything below moves down.
-- A nested list works too: `{{order.lines.sku}}` repeats once per entry in `order.lines`.
-- Placeholders for other data can sit in the same row: `{{company.name}}` shows the same value on every line.
+- A nested list works too: `{{company.surcharge.SURCHARGE_AMT}}` repeats once per entry in `company.surcharge`.
+- Placeholders for other data can sit in the same row: `{{YTD_THROUGH}}` shows the same value on every line.
 - An **empty list** keeps the row once with its list fields blank. To drop the row or show a message instead, use a block.
 - One row repeats for **one** list. Put tables for different lists below each other, not side by side.
 
@@ -121,74 +124,78 @@ Use this when each item takes exactly one row. Design one row with `{{list.field
 
 Use `{{#each list}}` … `{{/each}}` when an item needs several rows, or contains a list of its own. Give **each marker its own row**: marker rows are removed from the output, along with anything else typed in them.
 
-| | A | B | C | D |
-|---|---|---|---|---|
-| **1** | `{{#each orders}}` | | | |
-| **2** | `Order {{id}}` | `{{customer}}` | | |
-| **3** | `{{#each lines}}` | | | |
-| **4** | `{{sku}}` | `{{qty}}` | `{{price}}` | `=B4*C4` |
-| **5** | `{{/each}}` | | | |
-| **6** | `Subtotal` | | | `=SUM(D4:D4)` |
-| **7** | `{{/each}}` | | | |
+Each company's premium, with its own surcharges below it:
+
+| | A | B |
+|---|---|---|
+| **1** | `{{#each dwp}}` | |
+| **2** | `Company {{COMPANY_CD}}` | `{{WRITTEN_PREMIUM}}` |
+| **3** | `{{#each surcharge}}` | |
+| **4** | `{{SURCHARGE_TEXT}}` | `{{SURCHARGE_AMT}}` |
+| **5** | `{{/each}}` | |
+| **6** | `Surcharges` | `=SUM(B4:B4)` |
+| **7** | `{{/each}}` | |
 
 ```java
-Map<String, Object> data = Map.of("orders", List.of(
-        Map.of("id", 1001, "customer", "Acme", "lines", List.of(
-                Map.of("sku", "A-1", "qty", 2, "price", 10),
-                Map.of("sku", "B-2", "qty", 1, "price", 5))),
-        Map.of("id", 1002, "customer", "Beta", "lines", List.of(
-                Map.of("sku", "C-3", "qty", 4, "price", 3)))));
+Map<String, Object> data = Map.of("dwp", List.of(
+        Map.of("COMPANY_CD", "01", "WRITTEN_PREMIUM", 150000.50, "surcharge", List.of(
+                Map.of("SURCHARGE_TEXT", "Late filing surcharge", "SURCHARGE_AMT", 1011),
+                Map.of("SURCHARGE_TEXT", "Too late", "SURCHARGE_AMT", 9))),
+        Map.of("COMPANY_CD", "02", "WRITTEN_PREMIUM", 80000, "surcharge", List.of(
+                Map.of("SURCHARGE_TEXT", "Audit surcharge", "SURCHARGE_AMT", 595.50)))));
 ```
 
-| | A | B | C | D |
-|---|---|---|---|---|
-| **1** | `Order 1001` | `Acme` | | |
-| **2** | `A-1` | `2` | `10` | `=B2*C2` → 20 |
-| **3** | `B-2` | `1` | `5` | `=B3*C3` → 5 |
-| **4** | `Subtotal` | | | `=SUM(D2:D3)` → 25 |
-| **5** | `Order 1002` | `Beta` | | |
-| **6** | `C-3` | `4` | `3` | `=B6*C6` → 12 |
-| **7** | `Subtotal` | | | `=SUM(D6:D6)` → 12 |
+| | A | B |
+|---|---|---|
+| **1** | `Company 01` | `150000.5` |
+| **2** | `Late filing surcharge` | `1011` |
+| **3** | `Too late` | `9` |
+| **4** | `Surcharges` | `=SUM(B2:B3)` → 1020 |
+| **5** | `Company 02` | `80000` |
+| **6** | `Audit surcharge` | `595.5` |
+| **7** | `Surcharges` | `=SUM(B6:B6)` → 595.5 |
 
-Each subtotal covers only its own order. Inside a block, a nested list always needs its own `{{#each}}`; the one-row shortcut from 3.2 applies only outside blocks.
+Each subtotal covers only its own company. Inside a block, a nested list always needs its own `{{#each}}`; the one-row shortcut from 3.2 applies only outside blocks.
 
 **Which value does a name read inside `#each`?**
 
 | You write | It reads |
 |---|---|
-| `{{sku}}` | the current item, then the enclosing items, then the top-level data |
-| `{{orders.id}}` inside `{{#each orders}}` | always the current order |
-| `{{tags}}` inside `{{#each tags}}` | the item itself, for a list of plain values such as strings |
-| `{{@root.title}}` | always the top-level data, even if the item has a `title` too |
+| `{{SURCHARGE_AMT}}` | the current item, then the enclosing items, then the top-level data |
+| `{{dwp.COMPANY_CD}}` inside `{{#each dwp}}` | always the current company |
+| `{{COMPANIES}}` inside `{{#each COMPANIES}}` | the item itself, for a list of plain values such as company codes |
+| `{{@root.COMPANY_CD}}` | always the top-level data, even if the item has a `COMPANY_CD` too |
 
 ### 3.4 Optional sections and empty messages
 
 `{{#if x}}` shows its rows when `x` has a value; `{{#unless x}}` shows its rows when it doesn't. There is no `else`: use the two together. Both can go inside `#each`, and blocks can be nested.
 
+The All7 template ends like this, with a note added for snapshot runs:
+
 | | A | B |
 |---|---|---|
-| **1** | `{{#each surcharges}}` | |
-| **2** | `{{name}}` | `{{amount}}` |
+| **1** | `{{#each surcharge}}` | |
+| **2** | `{{CO_CODE}}` | `{{SURCHARGE_AMT}}` |
 | **3** | `{{/each}}` | |
-| **4** | `{{#unless surcharges}}` | |
-| **5** | `No surcharges for {{period}}` | |
+| **4** | `{{#unless surcharge}}` | |
+| **5** | `No surcharges for YTD through {{YTD_THROUGH}}` | |
 | **6** | `{{/unless}}` | |
-| **7** | `{{#if showNotes}}` | |
-| **8** | `Figures are provisional` | |
+| **7** | `{{#if SNAPSHOT}}` | |
+| **8** | `Figures from the snapshot database` | |
 | **9** | `{{/if}}` | |
 
-With `"surcharges", List.of(), "period", "Sep 2026", "showNotes", true`:
+With `"surcharge", List.of(), "YTD_THROUGH", "10/2026", "SNAPSHOT", true`:
 
 | | A | B |
 |---|---|---|
-| **1** | `No surcharges for Sep 2026` | |
-| **2** | `Figures are provisional` | |
+| **1** | `No surcharges for YTD through 10/2026` | |
+| **2** | `Figures from the snapshot database` | |
 
 | Counts as false (hidden by `#if`, shown by `#unless`) | Counts as true |
 |---|---|
 | missing, `null`, `false`, `0`, an empty list, blank text, the text `"false"` or `"0"` | everything else |
 
-Conditions test one value only. For a comparison such as *amount > 100*, calculate a boolean in Java or SQL and test that.
+Conditions test one value only. For a comparison such as *surcharge > 1,000*, calculate a boolean in Java or SQL and test that.
 
 ### 3.5 Formulas
 
@@ -196,20 +203,20 @@ Write ordinary formulas against the template's own rows. The engine adjusts them
 
 | | A | B | C | D |
 |---|---|---|---|---|
-| **1** | `Tax rate` | `{{taxRate}}` | | |
-| **2** | `Item` | `Amount` | `With tax` | `Running total` |
-| **3** | `{{items.name}}` | `{{items.amount}}` | `=B3*(1+B1)` | `=SUM($B$3:B3)` |
+| **1** | `DIA rate` | `{{DIA_RATE}}` | | |
+| **2** | `Company` | `Written premium` | `DIA amount` | `Running total` |
+| **3** | `{{dwp.COMPANY_CD}}` | `{{dwp.WRITTEN_PREMIUM}}` | `=B3*B1/100` | `=SUM($B$3:B3)` |
 | **4** | `Total` | `=SUM(B3:B3)` | | |
 
-With a `taxRate` of `0.5` and amounts of 100, 200 and 300:
+With a `DIA_RATE` of `2` and premiums of 100, 200 and 300:
 
 | | A | B | C | D |
 |---|---|---|---|---|
-| **1** | `Tax rate` | `0.5` | | |
-| **2** | `Item` | `Amount` | `With tax` | `Running total` |
-| **3** | `Ada` | `100` | `=B3*(1+B1)` → 150 | `=SUM($B$3:B3)` → 100 |
-| **4** | `Bob` | `200` | `=B4*(1+B1)` → 300 | `=SUM($B$3:B4)` → 300 |
-| **5** | `Cy` | `300` | `=B5*(1+B1)` → 450 | `=SUM($B$3:B5)` → 600 |
+| **1** | `DIA rate` | `2` | | |
+| **2** | `Company` | `Written premium` | `DIA amount` | `Running total` |
+| **3** | `01` | `100` | `=B3*B1/100` → 2 | `=SUM($B$3:B3)` → 100 |
+| **4** | `02` | `200` | `=B4*B1/100` → 4 | `=SUM($B$3:B4)` → 300 |
+| **5** | `03` | `300` | `=B5*B1/100` → 6 | `=SUM($B$3:B5)` → 600 |
 | **6** | `Total` | `=SUM(B3:B5)` → 600 | | |
 
 | A formula that refers to… | becomes |
@@ -224,17 +231,17 @@ With a `taxRate` of `0.5` and amounts of 100, 200 and 300:
 
 **To use a value from your data in a formula, give it a cell of its own and refer to that cell**, as `B1` does above. The cell can be in a hidden row or on another sheet.
 
-You can also put a placeholder directly in a formula, inside quotes: `="Dear "&"{{name}}"` or `="Report for {{company.name}}"`. Quotes in the value are escaped, so data can never add formula code.
+You can also put a placeholder directly in a formula, inside quotes: `="Company "&"{{COMPANY_CD}}"` or `="YTD through {{YTD_THROUGH}}"`. Quotes in the value are escaped, so data can never add formula code.
 
 <details>
 <summary>Placeholders outside quotes, for templates built by code</summary>
 
-Excel refuses a formula such as `=B5*{{taxRate}}` when you type it. A template built with Apache POI can contain one if you turn formula validation off first:
+Excel refuses a formula such as `=B5*{{DIA_RATE}}` when you type it. A template built with Apache POI can contain one if you turn formula validation off first:
 
 ```java
 XSSFWorkbook workbook = new XSSFWorkbook();
 workbook.setCellFormulaValidation(false);
-workbook.createSheet("Sales").createRow(0).createCell(0).setCellFormula("100*{{taxRate}}");
+workbook.createSheet("All7").createRow(0).createCell(0).setCellFormula("100*{{DIA_RATE}}");
 ```
 
 The value is written as a value, never as a range or function name:
@@ -273,11 +280,11 @@ Format the placeholder cell in Excel, and the value takes that format:
 | `java.sql.Date`, `Timestamp`, `Time` | what the database holds |
 | `Instant`, `OffsetDateTime`, `ZonedDateTime`, `java.util.Date`, `Calendar` | converted to the render's time zone (the JVM's default unless [set](#options)) |
 
-A date inside text (`Due: {{due}}`) or in a Text cell is written as `2026-03-01`, `2026-03-01 14:30:00` or `14:30:00`. Change this with [`textFormats`](#options). Dates before Excel's first date (1900, or 1904 in workbooks using that date system) are written as text.
+A date inside text (`YTD through {{YTD_END}}`) or in a Text cell is written as `2026-03-01`, `2026-03-01 14:30:00` or `14:30:00`. Change this with [`textFormats`](#options). Dates before Excel's first date (1900, or 1904 in workbooks using that date system) are written as text.
 
 ### 3.7 Print header and footer
 
-In Excel, go to **Page Layout → Page Setup → Header/Footer** and type placeholders in the left, center or right section, for example `{{company.name}}` or `Printed by {{user}}`. Excel's own codes, such as `&P` for the page number, keep working, and an `&` in your data (`AT&T`) prints correctly.
+In Excel, go to **Page Layout → Page Setup → Header/Footer** and type placeholders in the left, center or right section, for example `QuickSolver-All7 {{YTD_THROUGH}}` or `Run {{RUN_TIMESTAMP}}`. Excel's own codes, such as `&P` for the page number, keep working, and an `&` in your data (`AT&T`) prints correctly.
 
 ## 4. Supply the data
 
@@ -287,7 +294,7 @@ The data is a `Map`, a record or a JavaBean, and so is anything inside it. Mix t
 |---|---|
 | `Map` | a key |
 | record | a component |
-| JavaBean | a getter (`getSku()` → `sku`, `isBulk()` → `bulk`) or a public field |
+| JavaBean | a getter (`getCompanyCd()` → `companyCd`, `isSnapshot()` → `snapshot`) or a public field |
 | `Optional` | the value inside, or blank |
 
 A list can be a `Collection`, an array, a `Stream`, an `Iterator`, any other `Iterable`, or a JDBC `ResultSet`.
@@ -295,26 +302,29 @@ A list can be a `Collection`, an array, a `Stream`, an `Iterator`, any other `It
 **Records:**
 
 ```java
-record Item(String name, int qty, BigDecimal price) {}
-record Company(String name) {}
-record SalesReport(Company company, String period, List<Item> items) {}
+record Premium(String COMPANY_CD, BigDecimal WRITTEN_PREMIUM, BigDecimal DIA_RATE) {}
+record All7Report(String YTD_THROUGH, List<Premium> dwp) {}
 
-SalesReport report = new SalesReport(new Company("Acme"), "Sep 2026",
-        List.of(new Item("Laptop", 2, new BigDecimal("700"))));
+All7Report report = new All7Report("10/2026",
+        List.of(new Premium("01", new BigDecimal("150000.50"), new BigDecimal("2.36"))));
 ExcelTemplateEngine.render(template, output, report);
 ```
 
 **A database query:** pass the `ResultSet` as the list. Placeholders use the column labels, so `AS` aliases apply.
 
 ```java
-String sql = "SELECT item_name AS name, qty, unit_price AS price FROM sales WHERE sale_month = ?";
+String sql = """
+        SELECT company_cd AS COMPANY_CD, SUM(standard_premium) AS WRITTEN_PREMIUM, dia_rate AS DIA_RATE
+        FROM premium WHERE premium_month BETWEEN ? AND ?
+        GROUP BY company_cd, dia_rate ORDER BY company_cd""";
 try (PreparedStatement query = connection.prepareStatement(sql)) {
-    query.setInt(1, 9);
-    try (ResultSet rows = query.executeQuery()) {
+    query.setObject(1, LocalDate.of(2026, 1, 1));
+    query.setObject(2, LocalDate.of(2026, 10, 31));
+    try (ResultSet dwp = query.executeQuery()) {
         Map<String, Object> data = new HashMap<>();
-        data.put("company", Map.of("name", "Acme"));
-        data.put("period", "Sep 2026");
-        data.put("items", rows);
+        data.put("RUN_TIMESTAMP", LocalDateTime.now());
+        data.put("YTD_THROUGH", "10/2026");
+        data.put("dwp", dwp);
         ExcelTemplateEngine.render(template, output, data);
     }
 }
@@ -339,7 +349,7 @@ Each also accepts [options](#options) as a last argument.
 **A template packaged in your application:**
 
 ```java
-try (InputStream in = getClass().getResourceAsStream("/templates/sales-template.xlsx")) {
+try (InputStream in = getClass().getResourceAsStream("/templates/quicksolver-all7-ytd.xlsx")) {
     byte[] xlsx = ExcelTemplateEngine.render(in, data);
     // store it, attach it to an email, or return it from a web endpoint
 }
@@ -385,7 +395,7 @@ try {
     ExcelTemplateEngine.render(template, output, data, ExcelTemplateOptions.defaults().strict(true));
 } catch (MissingTemplateDataException e) {
     e.missing().forEach((name, cell) -> System.err.println(name + " is used at " + cell));
-    // titel is used at Summary!A1
+    // YTD_THRU is used at NewSolutionData!A4
 }
 ```
 
@@ -401,13 +411,13 @@ A strict render with sample data catches most template mistakes. Give every list
 
 ```java
 @Test
-void salesTemplateMatchesItsData() throws Exception {
-    try (InputStream in = getClass().getResourceAsStream("/templates/sales-template.xlsx")) {
+void all7TemplateMatchesItsData() throws Exception {
+    try (InputStream in = getClass().getResourceAsStream("/templates/quicksolver-all7-ytd.xlsx")) {
         byte[] xlsx = ExcelTemplateEngine.render(in, sampleData(), ExcelTemplateOptions.defaults().strict(true));
 
         try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(xlsx))) {
             Sheet sheet = workbook.getSheetAt(0);
-            assertEquals("Laptop", ExcelTemplateEngine.cellText(sheet.getRow(4).getCell(0)));
+            assertEquals("01", ExcelTemplateEngine.cellText(sheet.getRow(6).getCell(0)));  // A7: the first company
         }
     }
 }
@@ -417,29 +427,30 @@ void salesTemplateMatchesItsData() throws Exception {
 
 ## 7. CSV templates
 
-A CSV template is the file as it should look, typed in a text editor, with placeholders where the values go. Save it as UTF-8, for example `sales.csv.tmpl`.
+A CSV template is the file as it should look, typed in a text editor, with placeholders where the values go. Save it as UTF-8. This is the All7 report's `quicksolver-all7-ytd.csv.tmpl`:
 
 ```text
-H,SALES,{{period}},{{created:yyyyMMddHHmmss}}
-Item,Quantity,Price
-{{#each items}}
-D,{{name}},{{qty}},{{price:0.00}}
+H,QUICKSOLVER_ALL7,{{YTD_START:yyyyMMdd}},{{YTD_END:yyyyMMdd}},{{RUN_TIMESTAMP:yyyyMMddHHmmss}}
+Record,Company,Written premium,DIA rate
+{{#each dwp}}
+D,{{COMPANY_CD}},{{WRITTEN_PREMIUM:0.00}},{{DIA_RATE}}
 {{/each}}
-T,{{totals.count}},{{totals.amount:#,##0.00}}
+T,{{totals.COMPANIES}},{{totals.WRITTEN_PREMIUM:0.00}},
 ```
 
 ```java
-CsvTemplateEngine.render(Path.of("sales.csv.tmpl"), Path.of("sales.csv"), data, CsvTemplateOptions.defaults());
+CsvTemplateEngine.render(Path.of("quicksolver-all7-ytd.csv.tmpl"), Path.of("quicksolver_all7_ytd_202610.csv"), data,
+        CsvTemplateOptions.defaults());
 ```
 
 gives
 
 ```text
-H,SALES,Sep 2026,20261001093000
-Item,Quantity,Price
-D,Laptop,2,700.00
-D,"Mouse, wireless",5,20.50
-T,2,"1,502.50"
+H,QUICKSOLVER_ALL7,20260101,20261031,20261101020304
+Record,Company,Written premium,DIA rate
+D,01,150000.50,2.36
+D,02,80000.00,2.38
+T,2,230000.50,
 ```
 
 The data is the same as for Excel ([section 4](#4-supply-the-data)), and so are the names: `{{name}}`, `{{a.b}}`, `{{@root.name}}`, `{{#each}}`, `{{#if}}` and `{{#unless}}`, with a line in the place of a row.
@@ -488,16 +499,16 @@ In strict mode the missing names are reported after the lines were written to th
 `CsvTable` writes rows as they are: a header line with the column names, then one line per row with the values in the same order. Values are written as placeholders without a format are, with the same quoting, formula protection and options (`strict` does not apply). No rows give the header only.
 
 ```java
-CsvTable.write(List.of("POLICY_NO", "PREMIUM", "EFFECTIVE_DATE"), rows, out, options);
+CsvTable.write(List.of("COMPANY_CD", "WRITTEN_PREMIUM", "DIA_RATE"), dwp, out, options);
 ```
 
 ```
-POLICY_NO,PREMIUM,EFFECTIVE_DATE
-P-1001,1250.00,2026-03-01
-P-1002,,2026-04-15
+COMPANY_CD,WRITTEN_PREMIUM,DIA_RATE
+01,150000.50,2.36
+02,80000.00,2.38
 ```
 
-A column that a row does not have is an empty field. A value that can't be written fails with a `TemplateException` that names its row and column, such as `row 2, column NAME: the value has characters that windows-1252 can't hold`.
+A column that a row does not have is an empty field. A value that can't be written fails with a `TemplateException` that names its row and column, such as `row 2, column SURCHARGE_TEXT: the value has characters that windows-1252 can't hold`.
 
 ---
 
@@ -510,11 +521,11 @@ Put one block per query directly below the other. Each keeps its own column name
 | | A | B | C |
 |---|---|---|---|
 | **1** | `Company` | `Account` | `Amount` |
-| **2** | `{{#each premiums}}` | | |
-| **3** | `{{company_cd}}` | `Premium` | `{{written_premium}}` |
+| **2** | `{{#each dwp}}` | | |
+| **3** | `{{COMPANY_CD}}` | `DWP` | `{{WRITTEN_PREMIUM}}` |
 | **4** | `{{/each}}` | | |
-| **5** | `{{#each surcharges}}` | | |
-| **6** | `{{co_code}}` | `Surcharge` | `{{surcharge_amt}}` |
+| **5** | `{{#each surcharge}}` | | |
+| **6** | `{{CO_CODE}}` | `SURCHARGE` | `{{SURCHARGE_AMT}}` |
 | **7** | `{{/each}}` | | |
 | **8** | `Total` | | `=SUM(C3:C6)` |
 
@@ -523,10 +534,10 @@ With two premium rows and one surcharge row:
 | | A | B | C |
 |---|---|---|---|
 | **1** | `Company` | `Account` | `Amount` |
-| **2** | `01` | `Premium` | `500` |
-| **3** | `02` | `Premium` | `300` |
-| **4** | `02` | `Surcharge` | `20` |
-| **5** | `Total` | | `=SUM(C2:C4)` → 820 |
+| **2** | `01` | `DWP` | `150000.5` |
+| **3** | `02` | `DWP` | `80000` |
+| **4** | `02` | `SURCHARGE` | `595.5` |
+| **5** | `Total` | | `=SUM(C2:C4)` → 230596 |
 
 ### A table that disappears when it is empty
 
@@ -534,10 +545,10 @@ Wrap the heading and the table in one `#if` on the list:
 
 | | A | B |
 |---|---|---|
-| **1** | `{{#if refunds}}` | |
-| **2** | `Refunds` | `Amount` |
-| **3** | `{{#each refunds}}` | |
-| **4** | `{{name}}` | `{{amount}}` |
+| **1** | `{{#if surcharge}}` | |
+| **2** | `Surcharge` | `Amount` |
+| **3** | `{{#each surcharge}}` | |
+| **4** | `{{SURCHARGE_TEXT}}` | `{{SURCHARGE_AMT}}` |
 | **5** | `{{/each}}` | |
 | **6** | `{{/if}}` | |
 
@@ -551,15 +562,15 @@ If you already have a finished report, `ExcelTemplateFactory` can turn it into a
 
 ```java
 ExcelTemplateLayout layout = new ExcelTemplateLayout()
-        .header(0, 0, "title")      // A1 becomes {{title}}
-        .table(1, 2, "items");      // headings in row 2, first data row in row 3
+        .header(3, 0, "YTD_THROUGH")   // A4 becomes {{YTD_THROUGH}}
+        .table(5, 6, "dwp");           // headings in row 6, first data row in row 7
 
 ExcelTemplateFactory.writeTemplate(sample, template, layout);
 
 Map<String, Object> data = ExcelTemplateFactory.extractData(sample, layout);  // the sample's own values
 ```
 
-Table field names come from the headings: *Policy Number* becomes `{{items.policyNumber}}`.
+Table field names come from the headings: *Standard Premium* becomes `{{dwp.standardPremium}}`.
 
 - It works on the **first sheet** only.
 - `writeTemplate` removes **every row below the first data row**, including totals and notes. Add those back in Excel afterwards.
@@ -591,8 +602,8 @@ Template errors are thrown as `TemplateException` (unchecked), with the cell or 
 | `Unclosed {{#each}} at A5` | The closing marker is missing, or shares a row with another marker. Only the first marker in a row counts. |
 | `Unbalanced {{#if}} at A5 closed by {{/each}} at A9` | Blocks overlap. Close the inner block first. |
 | Excel won't accept a formula containing `{{…}}` | The placeholder is outside quotes. Put the value in its own cell and [refer to that cell](#35-formulas). |
-| `Formula in Sales!D5 is not valid once its placeholders are filled` | A placeholder stands for a range or function name. It can only be a [value](#35-formulas). |
-| `Template data must be a Map, a record or a JavaBean` | You passed a list or a plain value. Wrap it: `Map.of("items", list)`. |
+| `Formula in NewSolutionData!D8 is not valid once its placeholders are filled` | A placeholder stands for a range or function name. It can only be a [value](#35-formulas). |
+| `Template data must be a Map, a record or a JavaBean` | You passed a list or a plain value. Wrap it: `Map.of("dwp", list)`. |
 | A total is too small | Its range doesn't include the template's table row. For a table in row 5, use `SUM(D5:D5)`. |
 | Formula results are empty in another program | It doesn't calculate formulas. Open and save the file in Excel first. |
 | Times are off by some hours | The server's time zone differs from the reader's. Set [`zone`](#options). |
@@ -624,4 +635,4 @@ Template errors are thrown as `TemplateException` (unchecked), with the cell or 
 
 The other packages (`excel.block`, `excel.poi`, `data`, `io`) are internal and may change.
 
-**Working on the engine itself:** run `mvn test`. The tests in `src/test/java` are grouped by topic and show further examples of each feature.
+**Working on the engine itself:** run `mvn test`. The tests in `src/test/java` are grouped by topic and show further examples of each feature. They all use one report, the report engine's QuickSolver All7 YTD demo: its Excel and CSV templates (copies in `src/test/resources/templates`) and its data (`All7`). A test that needs a feature the report lacks changes cells of the template copy at run time.

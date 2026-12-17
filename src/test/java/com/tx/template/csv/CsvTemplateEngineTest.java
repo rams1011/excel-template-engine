@@ -1,5 +1,6 @@
 package com.tx.template.csv;
 
+import com.tx.template.All7;
 import com.tx.template.exception.MissingTemplateDataException;
 import com.tx.template.exception.TemplateException;
 import com.tx.template.exception.TemplateSyntaxException;
@@ -10,7 +11,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.math.BigDecimal;
 import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -22,225 +22,242 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.Arrays;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.tx.template.All7.row;
+import static com.tx.template.All7.surcharge;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/** Fills CSV templates. */
+/** Fills CSV templates: the QuickSolver All7 YTD report's, and small ones with its data. */
 class CsvTemplateEngineTest {
 
     private static final CsvTemplateOptions LF = CsvTemplateOptions.defaults().lineSeparator("\n");
+    private static final String ALL7_CSV = """
+            H,QUICKSOLVER_ALL7,20260101,20261031,20261101020304
+            Record,Company,Written premium,DIA rate
+            D,01,150000.50,2.36
+            D,02,80000.00,2.38
+            T,2,230000.50,
+            """;
 
-    private final Map<String, Object> data = new LinkedHashMap<>(Map.of("REPORT_YEAR", 2026));
+    private final Map<String, Object> data = All7.data();
 
     @Test
-    void headingRowsAndTrailer() {
-        rows("dwp", row("CO", "01", "LINE", "Auto", "PREMIUM", new BigDecimal("125000.5")),
-                row("CO", "02", "LINE", "Home, Contents", "PREMIUM", new BigDecimal("98000")),
-                row("CO", "03", "LINE", "Say \"Hi\" Ltd", "PREMIUM", new BigDecimal("-1500.25")));
-        data.put("totals", row("N", 3L, "PREMIUM", new BigDecimal("221500.25")));
+    void theReportsTemplateFillsTheHeadingTheCompaniesAndTheTrailer() {
+        assertEquals(ALL7_CSV, fill(All7.csvTemplate(), LF));
+        assertEquals(ALL7_CSV.replace("\n", "\r\n"), fill(All7.csvTemplate(), CsvTemplateOptions.defaults()));
+    }
+
+    @Test
+    void withoutPremiumsTheReportHasItsHeadingAndTrailerOnly() {
+        data.put("dwp", List.of());
+        data.put("totals", row("COMPANIES", 0L, "WRITTEN_PREMIUM", null));
         assertEquals("""
-                H,ALL7,2026
-                D,01,Auto,125000.50
-                D,02,"Home, Contents",98000.00
-                D,03,"Say ""Hi"" Ltd",-1500.25
-                T,3,"221,500.25"
+                H,QUICKSOLVER_ALL7,20260101,20261031,20261101020304
+                Record,Company,Written premium,DIA rate
+                T,0,,
+                """, fill(All7.csvTemplate(), LF));
+    }
+
+    @Test
+    void valuesAreQuotedWhenTheyNeedIt() {
+        data.put("surcharge", List.of(surcharge("01", "1011.00", "Late filing, 2nd notice"),
+                surcharge("02", "-1500.25", "Say \"Hi\" surcharge")));
+        assertEquals("""
+                S,01,"Late filing, 2nd notice",1011.00
+                S,02,"Say ""Hi"" surcharge",-1500.25
+                T,"230,000.50"
                 """, fill("""
-                H,ALL7,{{REPORT_YEAR}}
-                {{#each dwp}}
-                D,{{co}},{{LINE}},{{PREMIUM:0.00}}
+                {{#each surcharge}}
+                S,{{CO_CODE}},{{SURCHARGE_TEXT}},{{SURCHARGE_AMT:0.00}}
                 {{/each}}
-                T,{{totals.N}},{{totals.PREMIUM:#,##0.00}}
+                T,{{totals.WRITTEN_PREMIUM:#,##0.00}}
                 """, LF));
     }
 
     /** As in Excel templates, {{list.field}} also reads the item inside its own block. */
     @Test
     void insideABlockTheListsNameMayBeWritten() {
-        rows("dwp", row("CO", "01"), row("CO", "02"));
-        assertEquals("01\n02\n", fill("{{#each dwp}}\n{{dwp.CO}}\n{{/each}}", LF));
+        assertEquals("01\n02\n", fill("{{#each dwp}}\n{{dwp.COMPANY_CD}}\n{{/each}}", LF));
     }
 
     @Test
     void aLineWithAListsFieldsIsWrittenPerItem() {
-        rows("dwp", row("CO", "01", "P", 1), row("CO", "02", "P", 2));
-        assertEquals("H\nD,01,1,2026\nD,02,2,2026\nT\n", fill("H\nD,{{dwp.CO}},{{dwp.P}},{{REPORT_YEAR}}\nT", LF));
+        assertEquals("H\nD,01,150000.50,2026\nD,02,80000.00,2026\nT\n",
+                fill("H\nD,{{dwp.COMPANY_CD}},{{dwp.WRITTEN_PREMIUM}},{{REPORT_YEAR}}\nT", LF));
     }
 
     @Test
     void withoutItemsNoLineIsWritten() {
-        rows("dwp");
-        data.put("totals", row("N", 0L, "PREMIUM", null));
+        data.put("dwp", List.of());
+        data.put("totals", row("COMPANIES", 0L, "WRITTEN_PREMIUM", null));
         assertEquals("Company\nTotal,\n",
-                fill("Company\n{{#each dwp}}\n{{CO}}\n{{/each}}\n{{dwp.CO}}\nTotal,{{totals.PREMIUM}}", LF));
+                fill("Company\n{{#each dwp}}\n{{COMPANY_CD}}\n{{/each}}\n{{dwp.COMPANY_CD}}\nTotal,{{totals.WRITTEN_PREMIUM}}", LF));
     }
 
     @Test
     void ifAndUnlessShowLines() {
-        rows("dwp");
-        data.put("FLAG", true);
-        assertEquals("no data\nflag\n",
-                fill("{{#if dwp}}\nsome\n{{/if}}\n{{#unless dwp}}\nno data\n{{/unless}}\n{{#if FLAG}}\nflag\n{{/if}}", LF));
+        data.put("dwp", List.of());
+        data.put("SNAPSHOT", true);
+        assertEquals("no premiums\nsnapshot\n", fill(
+                "{{#if dwp}}\nsome\n{{/if}}\n{{#unless dwp}}\nno premiums\n{{/unless}}\n{{#if SNAPSHOT}}\nsnapshot\n{{/if}}", LF));
     }
 
+    /** Each company with its own surcharges. */
     @Test
     void nestedListsAndTheRoot() {
-        rows("orders", row("ID", 1, "lines", List.of(row("SKU", "a"), row("SKU", "b"))), row("ID", 2, "lines", List.of()));
-        assertEquals("O,1\nL,a,2026\nL,b,2026\nO,2\n",
-                fill("{{#each orders}}\nO,{{ID}}\n{{#each lines}}\nL,{{SKU}},{{@root.REPORT_YEAR}}\n{{/each}}\n{{/each}}", LF));
+        data.put("dwp", List.of(
+                row("COMPANY_CD", "01", "surcharge", List.of(surcharge("01", "1011.00", "Late filing surcharge"),
+                        surcharge("01", "9", "Too late"))),
+                row("COMPANY_CD", "02", "surcharge", List.of())));
+        assertEquals("D,01\nS,Late filing surcharge,2026\nS,Too late,2026\nD,02\n", fill(
+                "{{#each dwp}}\nD,{{COMPANY_CD}}\n{{#each surcharge}}\nS,{{SURCHARGE_TEXT}},{{@root.REPORT_YEAR}}\n{{/each}}\n{{/each}}", LF));
     }
 
     @Test
     void severalBlocksAndBlankLinesAsWritten() {
-        rows("a", row("X", 1), row("X", 2));
-        rows("b", row("Y", "z"));
-        assertEquals("A\n1\n2\n\nB\nz\n", fill("A\n{{#each a}}\n{{X}}\n{{/each}}\n\nB\n{{#each b}}\n{{Y}}\n{{/each}}\n", LF));
+        assertEquals("DWP\n01\n02\n\nSURCHARGE\nLate filing surcharge\nAudit surcharge\n", fill(
+                "DWP\n{{#each dwp}}\n{{COMPANY_CD}}\n{{/each}}\n\nSURCHARGE\n{{#each surcharge}}\n{{SURCHARGE_TEXT}}\n{{/each}}\n", LF));
     }
 
     @Test
     void recordsAndResultSetsAreDataToo() throws Exception {
-        record Item(String sku, int qty) {
+        record Premium(String COMPANY_CD, BigDecimal WRITTEN_PREMIUM) {
         }
-        assertEquals("a,1\nb,2\n", fill("{{items.sku}},{{items.qty}}", LF, Map.of("items", List.of(new Item("a", 1), new Item("b", 2)))));
-        try (Connection connection = DriverManager.getConnection("jdbc:h2:mem:csv")) {
-            var rows = connection.createStatement().executeQuery("SELECT * FROM (VALUES (1, 'x'), (2, 'y')) AS t(N, S)");
-            assertEquals("1,x\n2,y\n", fill("{{#each rows}}\n{{N}},{{S}}\n{{/each}}", LF, Map.of("rows", rows)));
+        assertEquals("01,150000.50\n02,80000.00\n", fill("{{dwp.COMPANY_CD}},{{dwp.WRITTEN_PREMIUM}}", LF,
+                Map.of("dwp", List.of(new Premium("01", new BigDecimal("150000.50")), new Premium("02", new BigDecimal("80000.00"))))));
+        try (Connection connection = DriverManager.getConnection("jdbc:h2:mem:all7-csv")) {
+            var dwp = connection.createStatement().executeQuery(
+                    "SELECT * FROM (VALUES ('01', 150000.50), ('02', 80000.00)) AS premium(COMPANY_CD, WRITTEN_PREMIUM)");
+            assertEquals("01,150000.50\n02,80000.00\n",
+                    fill("{{#each dwp}}\n{{COMPANY_CD}},{{WRITTEN_PREMIUM}}\n{{/each}}", LF, Map.of("dwp", dwp)));
         }
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "';'  | a;b      | 'a;b,c'   | a;b;\"a;b,c\"",
-            "'|'  | 'a|b'    | 'a|b'      | 'a|b|\"a|b\"'",
-            "'\t' | 'a\tb'   | 'a,b'      | 'a\tb\ta,b'"})
+            "';'  | D;01     | 'Late; 2nd, notice' | D;01;\"Late; 2nd, notice\"",
+            "'|'  | 'D|01'   | 'Late| notice'      | 'D|01|\"Late| notice\"'",
+            "'\t' | 'D\t01'  | 'Late, notice'      | 'D\t01\tLate, notice'"})
     void theDelimiterDecidesWhatIsQuoted(char delimiter, String fixed, String value, String expected) {
-        data.put("V", value);
-        assertEquals(expected + "\r\n", fill(fixed + delimiter + "{{V}}", CsvTemplateOptions.defaults().delimiter(delimiter)));
+        data.put("SURCHARGE_TEXT", value);
+        assertEquals(expected + "\r\n",
+                fill(fixed + delimiter + "{{SURCHARGE_TEXT}}", CsvTemplateOptions.defaults().delimiter(delimiter)));
     }
 
     @Test
     void valuesWithLineBreaksAreQuoted() {
-        data.put("V", "two\nlines");
-        assertEquals("\"two\nlines\"\r\n", fill("{{V}}", CsvTemplateOptions.defaults()));
+        data.put("SURCHARGE_TEXT", "Late filing\nsurcharge");
+        assertEquals("\"Late filing\nsurcharge\"\r\n", fill("{{SURCHARGE_TEXT}}", CsvTemplateOptions.defaults()));
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '"', value = {"=1+2 | '=1+2", "+1 | '+1", "-x | '-x", "@SUM(A1) | '@SUM(A1)", "a=b | a=b"})
     void textThatLooksLikeAFormulaIsProtected(String value, String written) {
-        data.put("V", value);
-        assertEquals(written + "\n", fill("{{V}}", LF));
-        assertEquals(value + "\n", fill("{{V}}", LF.protectFormulas(false)));
+        data.put("SURCHARGE_TEXT", value);
+        assertEquals(written + "\n", fill("{{SURCHARGE_TEXT}}", LF));
+        assertEquals(value + "\n", fill("{{SURCHARGE_TEXT}}", LF.protectFormulas(false)));
     }
 
     @Test
     void numbersAreNeverProtectedOrInScientificNotation() {
-        data.putAll(Map.of("A", -5, "B", new BigDecimal("1E+7"), "C", 0.1, "D", 12345678901234L, "E", new BigDecimal("-0.50")));
-        assertEquals("-5,10000000,0.1,12345678901234,-0.50\n", fill("{{A}},{{B}},{{C}},{{D}},{{E}}", LF));
+        data.putAll(Map.of("WRITTEN_PREMIUM", -5, "SURCHARGE_AMT", new BigDecimal("1E+7"), "DIA_RATE", 0.1,
+                "COMPANIES", 12345678901234L, "STANDARD_PREMIUM", new BigDecimal("-0.50")));
+        assertEquals("-5,10000000,0.1,12345678901234,-0.50\n",
+                fill("{{WRITTEN_PREMIUM}},{{SURCHARGE_AMT}},{{DIA_RATE}},{{COMPANIES}},{{STANDARD_PREMIUM}}", LF));
     }
 
     @Test
     void datesUseTheirFormatOrTheTextFormats() {
-        data.putAll(Map.of("D", LocalDate.of(2026, 10, 31), "T", LocalDateTime.of(2026, 10, 31, 14, 5),
-                "S", Timestamp.valueOf("2026-01-02 03:04:05"), "B", true,
-                "O", OffsetDateTime.of(2026, 1, 2, 3, 0, 0, 0, ZoneOffset.UTC)));
+        data.putAll(Map.of("YTD_END", LocalDate.of(2026, 10, 31), "RUN_TIMESTAMP", LocalDateTime.of(2026, 10, 31, 14, 5),
+                "PREMIUM_MONTH", Timestamp.valueOf("2026-01-02 03:04:05"), "SNAPSHOT", true,
+                "SURCHARGE_MONTH", OffsetDateTime.of(2026, 1, 2, 3, 0, 0, 0, ZoneOffset.UTC)));
         CsvTemplateOptions options = LF.zone(ZoneId.of("Asia/Kolkata"))
                 .textFormats(DateTimeFormatter.ofPattern("dd/MM/yyyy"), DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"),
                         DateTimeFormatter.ofPattern("HH:mm"));
-        assertEquals("31/10/2026,10/31/2026,2026-10-31 14:05,20260102,true,2026-01-02 08:30\n",
-                fill("{{D}},{{D:MM/dd/yyyy}},{{T}},{{S:yyyyMMdd}},{{B}},{{O}}", options));
+        assertEquals("31/10/2026,10/31/2026,2026-10-31 14:05,20260102,true,2026-01-02 08:30\n", fill(
+                "{{YTD_END}},{{YTD_END:MM/dd/yyyy}},{{RUN_TIMESTAMP}},{{PREMIUM_MONTH:yyyyMMdd}},{{SNAPSHOT}},{{SURCHARGE_MONTH}}",
+                options));
     }
 
     @Test
     void nullIsAnEmptyFieldAndListsAreJoined() {
-        data.put("N", null);
-        data.put("L", List.of("MA", "NH"));
-        assertEquals(",\"MA,NH\"\n", fill("{{N}},{{L}}", LF));
+        data.put("ACCOUNT_NAME", null);
+        data.put("COMPANIES", List.of("01", "02"));
+        assertEquals(",\"01,02\"\n", fill("{{ACCOUNT_NAME}},{{COMPANIES}}", LF));
     }
 
     @Test
     void theByteOrderMarkAndTheLineEnding() {
-        byte[] written = CsvTemplateEngine.render("é", data, CsvTemplateOptions.defaults().bom(true));
+        data.put("ACCOUNT_NAME", "é");
+        byte[] written = CsvTemplateEngine.render("{{ACCOUNT_NAME}}", data, CsvTemplateOptions.defaults().bom(true));
         assertArrayEquals(new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF, (byte) 0xC3, (byte) 0xA9, '\r', '\n'}, written);
     }
 
     @Test
     void windows1252IsWrittenAsSuch() {
         Charset windows1252 = Charset.forName("windows-1252");
-        data.put("V", "café");
-        assertArrayEquals("café\n".getBytes(windows1252), CsvTemplateEngine.render("{{V}}", data, LF.charset(windows1252)));
+        data.put("ACCOUNT_NAME", "café");
+        assertArrayEquals("café\n".getBytes(windows1252),
+                CsvTemplateEngine.render("{{ACCOUNT_NAME}}", data, LF.charset(windows1252)));
         TemplateException bom = assertThrows(TemplateException.class,
-                () -> CsvTemplateEngine.render("x", data, LF.charset(windows1252).bom(true)));
+                () -> CsvTemplateEngine.render(All7.csvTemplate(), data, LF.charset(windows1252).bom(true)));
         assertEquals("A byte order mark is only for Unicode charsets, not windows-1252", bom.getMessage());
     }
 
     @Test
     void aValueThatTheCharsetCantHoldFails() {
-        data.put("V", "Zürich ✓");
+        data.put("ACCOUNT_NAME", "Zürich ✓");
         TemplateException failure = assertThrows(TemplateException.class,
-                () -> fill("{{V}}", LF.charset(Charset.forName("windows-1252"))));
-        assertEquals("line 1, {{V}}: the value has characters that windows-1252 can't hold", failure.getMessage());
+                () -> fill("{{ACCOUNT_NAME}}", LF.charset(Charset.forName("windows-1252"))));
+        assertEquals("line 1, {{ACCOUNT_NAME}}: the value has characters that windows-1252 can't hold", failure.getMessage());
     }
 
     @Test
     void strictModeNamesWhatIsMissingWithItsLine() {
-        rows("dwp", row("CO", "01", "LINE", "Auto"));
+        String template = "{{YTD_THRU}}\n{{#each dwp}}\n{{dwp.STANDARD_PREMIUM}}\n{{/each}}";
         MissingTemplateDataException failure = assertThrows(MissingTemplateDataException.class,
-                () -> fill("{{NOPE}}\n{{#each dwp}}\n{{dwp.PREMIUM}}\n{{/each}}", LF.strict(true)));
-        assertEquals(Map.of("NOPE", "line 1", "dwp.PREMIUM", "line 3"), failure.missing());
-        assertEquals("\n\n", fill("{{NOPE}}\n{{#each dwp}}\n{{dwp.PREMIUM}}\n{{/each}}", LF));
+                () -> fill(template, LF.strict(true)));
+        assertEquals(Map.of("YTD_THRU", "line 1", "dwp.STANDARD_PREMIUM", "line 3"), failure.missing());
+        assertEquals("\n\n\n", fill(template, LF));
     }
 
     @Test
     void aFormatThatDoesNotSuitTheValueFailsWithTheRow() {
-        rows("dwp", row("CO", "01"));
-        TemplateException failure = assertThrows(TemplateException.class, () -> fill("{{#each dwp}}\n{{CO:0.00}}\n{{/each}}", LF));
-        assertEquals("line 2, {{CO:0.00}}, row 1: a format is only for numbers and dates", failure.getMessage());
+        TemplateException failure = assertThrows(TemplateException.class,
+                () -> fill("{{#each dwp}}\n{{COMPANY_CD:0.00}}\n{{/each}}", LF));
+        assertEquals("line 2, {{COMPANY_CD:0.00}}, row 1: a format is only for numbers and dates", failure.getMessage());
     }
 
     @Test
     void aLineRepeatsForOneListOnly() {
-        rows("a", row("X", 1));
-        rows("b", row("Y", 2));
-        TemplateException failure = assertThrows(TemplateException.class, () -> fill("{{a.X}},{{b.Y}}", LF));
-        assertEquals("line 1: a line repeats for one list, but it uses a and b; use {{#each a}} around it", failure.getMessage());
+        TemplateException failure = assertThrows(TemplateException.class,
+                () -> fill("{{dwp.COMPANY_CD}},{{surcharge.CO_CODE}}", LF));
+        assertEquals("line 1: a line repeats for one list, but it uses dwp and surcharge; use {{#each dwp}} around it",
+                failure.getMessage());
     }
 
     @Test
     void aBrokenTemplateFailsBeforeAnythingIsWritten() {
-        TemplateSyntaxException failure = assertThrows(TemplateSyntaxException.class, () -> fill("{{#each dwp}}\nx,y{{z}}", LF));
-        assertEquals(List.of("line 2: 'y{{z}}': a placeholder must be the whole field, without other text or quotes around"
-                + " it; values are quoted when they need it", "line 1: {{#each dwp}} has no {{/each}}"), failure.problems());
+        TemplateSyntaxException failure = assertThrows(TemplateSyntaxException.class,
+                () -> fill("{{#each dwp}}\nD,x{{COMPANY_CD}}", LF));
+        assertEquals(List.of("line 2: 'x{{COMPANY_CD}}': a placeholder must be the whole field, without other text or quotes"
+                + " around it; values are quoted when they need it", "line 1: {{#each dwp}} has no {{/each}}"), failure.problems());
     }
 
     @Test
     void aFileIsOnlyReplacedWhenTheRenderSucceeds(@TempDir Path folder) throws Exception {
-        Path template = Files.writeString(folder.resolve("t.csv.tmpl"), "{{REPORT_YEAR}},{{V}}\n");
-        Path output = folder.resolve("out/r.csv");
-        data.put("V", "x");
-        CsvTemplateEngine.render(template, output, data, LF);
-        assertEquals("2026,x\n", Files.readString(output));
-        data.remove("V");
-        assertThrows(MissingTemplateDataException.class, () -> CsvTemplateEngine.render(template, output, data, LF.strict(true)));
-        assertEquals("2026,x\n", Files.readString(output));
-    }
-
-    @SafeVarargs
-    private void rows(String list, Map<String, Object>... rows) {
-        data.put(list, Arrays.asList(rows));
-    }
-
-    private static Map<String, Object> row(Object... namesAndValues) {
-        Map<String, Object> row = new LinkedHashMap<>();
-        for (int i = 0; i < namesAndValues.length; i += 2) {
-            row.put((String) namesAndValues[i], namesAndValues[i + 1]);
-        }
-        return row;
+        Path output = folder.resolve("all7/quicksolver_all7_ytd_202610.csv");
+        CsvTemplateEngine.render(All7.csvTemplatePath(), output, data, LF);
+        assertEquals(ALL7_CSV, Files.readString(output));
+        data.remove("totals");
+        assertThrows(MissingTemplateDataException.class,
+                () -> CsvTemplateEngine.render(All7.csvTemplatePath(), output, data, LF.strict(true)));
+        assertEquals(ALL7_CSV, Files.readString(output));
     }
 
     private String fill(String template, CsvTemplateOptions options) {

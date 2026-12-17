@@ -52,7 +52,7 @@ public final class PlaceholderRenderer {
 
     /**
      * The list key of a one-row table prototype: the root key of the first placeholder in the row that
-     * names a list in {@code data} ({@code {{items.name}}} gives {@code items}), or {@code null}.
+     * names a list in {@code data} ({@code {{dwp.COMPANY_CD}}} gives {@code dwp}), or {@code null}.
      */
     public static String listKey(Row row, TemplateData data) {
         if (row == null) {

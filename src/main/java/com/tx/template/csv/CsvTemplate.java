@@ -180,7 +180,7 @@ public final class CsvTemplate {
                 String path = opening.group(2) == null ? "" : opening.group(2);
                 if (!PATH_PATTERN.matcher(path).matches()) {
                     problems.add("line " + number + ": {{#" + kind.word() + (path.isEmpty() ? "" : " " + path)
-                            + "}} needs a name such as list, order.lines or @root.list");
+                            + "}} needs a name such as dwp, dwp.surcharge or @root.dwp");
                 } else {
                     uses.add(new Use(number, kind, path, null, eachPaths()));
                 }

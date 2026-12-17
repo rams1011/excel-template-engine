@@ -17,12 +17,12 @@ import java.util.Map;
  * a record or a JavaBean), and inside
  * lists one nested scope per item. See {@link DataAccess} for the kinds of objects and lists understood.
  *
- * <p>Paths use dots ({@code company.name}) and match map keys and property names case-insensitively. Inside a list item
+ * <p>Paths use dots ({@code totals.COMPANIES}) and match map keys and property names case-insensitively. Inside a list item
  * (a {@code #each} iteration or a one-row table row) a path is resolved in this order:</p>
  * <ol>
  *   <li>{@code @root.…} always reads from the root data;</li>
- *   <li>the list's own path reads from the current item: in {@code {{#each order.lines}}} both
- *   {@code {{order.lines.sku}}} and {@code {{sku}}} give the line's sku, and {@code {{order.lines}}}
+ *   <li>the list's own path reads from the current item: in {@code {{#each dwp.surcharge}}} both
+ *   {@code {{dwp.surcharge.SURCHARGE_AMT}}} and {@code {{SURCHARGE_AMT}}} give the surcharge's amount, and {@code {{dwp.surcharge}}}
  *   is the item itself (useful for lists of plain values);</li>
  *   <li>other names try the item's fields first, then the enclosing scopes out to the root. An item
  *   field therefore hides a root field of the same name; reach the root one with {@code @root.}.</li>
@@ -205,8 +205,8 @@ public final class TemplateData {
 
     /**
      * The list a placeholder path iterates when it is used in a one-row table: the shortest leading part
-     * of {@code path} that names a list and is followed by a field ({@code items.name} gives
-     * {@code items}, {@code order.lines.sku} gives {@code order.lines}), spelled as in {@code path};
+     * of {@code path} that names a list and is followed by a field ({@code dwp.COMPANY_CD} gives
+     * {@code dwp}, {@code dwp.surcharge.SURCHARGE_AMT} gives {@code dwp.surcharge}), spelled as in {@code path};
      * otherwise {@code null}.
      */
     public String tableKey(String path) {

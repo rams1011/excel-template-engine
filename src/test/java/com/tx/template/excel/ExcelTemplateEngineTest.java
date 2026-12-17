@@ -1,94 +1,70 @@
 package com.tx.template.excel;
 
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.DataFormatter;
-import org.apache.poi.ss.usermodel.Row;
+import com.tx.template.All7;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.net.URL;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.tx.template.All7.shown;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+/** The QuickSolver All7 YTD report, filled from its template file as the report engine fills it. */
 class ExcelTemplateEngineTest {
 
-    private static final DataFormatter FORMATTER = new DataFormatter();
+    private static final List<String> NO_SURCHARGES = List.of("", "No surcharges for YTD through 10/2026", "", "", "");
 
     @TempDir
     Path tempDir;
 
     @Test
-    void replacesHeaderFooterAndTableRowsFromExcelFile() throws Exception {
-        Map<String, Object> data = new HashMap<>();
-        data.put("title", "Payroll");
-        data.put("company", Map.of("name", "Acme"));
-        data.put("period", "Sep 2026");
-        data.put("printedBy", "Ram");
-        data.put("total", 1250.5);
-        data.put("items", List.of(
-                Map.of("name", "Ada", "amount", 700),
-                Map.of("name", " Bob ", "amount", 550.5)
-        ));
-
-        Path output = tempDir.resolve("payroll.xlsx");
-        ExcelTemplateEngine.render(sampleTemplate(), output, data);
+    void fillsTheHeadingsAndBothListsWithTheTemplatesFormats() throws Exception {
+        Path output = tempDir.resolve("quicksolver_all7_ytd_202610.xlsx");
+        ExcelTemplateEngine.render(All7.templatePath(), output, All7.data());
 
         try (Workbook workbook = WorkbookFactory.create(output.toFile())) {
-            Sheet sheet = workbook.getSheetAt(0);
-            assertEquals("Acme", sheet.getHeader().getLeft());
-            assertEquals("Payroll", sheet.getHeader().getCenter());
-            assertEquals("Ram", sheet.getFooter().getRight());
-            assertEquals("Payroll - Sep 2026", cell(sheet, 0, 0));
-            assertEquals("Ada", cell(sheet, 2, 0));
-            assertEquals("700", cell(sheet, 2, 1));
-            assertEquals(" Bob ", cell(sheet, 3, 0));
-            assertEquals("550.5", cell(sheet, 3, 1));
-            assertEquals("Total", cell(sheet, 4, 0));
-            assertEquals("1250.5", cell(sheet, 4, 1));
+            Sheet sheet = workbook.getSheet(All7.SHEET);
+            assertEquals(List.of("QuickSolver-All7"), shown(sheet, 0, 1));
+            assertEquals(List.of("Premium and Surcharge YTD Report"), shown(sheet, 1, 1));
+            assertEquals(List.of("Run Date: 2026-11-01 02:03:04"), shown(sheet, 2, 1));
+            assertEquals(List.of("YTD Through: 10/2026"), shown(sheet, 3, 1));
+            assertEquals(List.of(All7.HEADINGS), shown(sheet, 5, 5));
+            assertEquals(List.of("01", "DWP", "$150,000.50", "2.36", ""), shown(sheet, 6, 5));
+            assertEquals(List.of("02", "DWP", "$80,000.00", "2.38", ""), shown(sheet, 7, 5));
+            assertEquals(List.of("01", "SURCHARGE", "$1,011.00", "", "Late filing surcharge"), shown(sheet, 8, 5));
+            assertEquals(List.of("02", "SURCHARGE", "$595.50", "", "Audit surcharge"), shown(sheet, 9, 5));
+            assertEquals(9, sheet.getLastRowNum(), "no marker rows and no message");
+            assertEquals(150000.5, sheet.getRow(6).getCell(2).getNumericCellValue(), "a number, not text");
         }
     }
 
     @Test
-    void emptyTableClearsPrototypePlaceholdersFromExcelFile() throws Exception {
-        Map<String, Object> data = new HashMap<>();
-        data.put("title", "Empty");
-        data.put("company", Map.of("name", "Acme"));
-        data.put("period", "Sep 2026");
-        data.put("printedBy", "Ram");
-        data.put("total", 0);
-        data.put("items", List.of());
-
-        Path output = tempDir.resolve("empty.xlsx");
-        ExcelTemplateEngine.render(sampleTemplate(), output, data);
-
-        try (Workbook workbook = WorkbookFactory.create(output.toFile())) {
+    void withoutSurchargesTheMessageTakesTheirPlace() throws Exception {
+        Map<String, Object> data = All7.data();
+        data.put("surcharge", List.of());
+        try (Workbook workbook = All7.render(All7.workbook(), data)) {
             Sheet sheet = workbook.getSheetAt(0);
-            assertEquals("", cell(sheet, 2, 0));
-            assertEquals("", cell(sheet, 2, 1));
-            assertEquals("Total", cell(sheet, 3, 0));
+            assertEquals(List.of("02", "DWP", "$80,000.00", "2.38", ""), shown(sheet, 7, 5));
+            assertEquals(NO_SURCHARGES, shown(sheet, 8, 5));
+            assertEquals(8, sheet.getLastRowNum());
         }
     }
 
-    private static Path sampleTemplate() throws Exception {
-        URL resource = ExcelTemplateEngineTest.class.getResource("/templates/sample-report.xlsx");
-        assertNotNull(resource, "sample-report.xlsx must be on the test classpath");
-        return Path.of(resource.toURI());
-    }
-
-    private static String cell(Sheet sheet, int rowIndex, int column) {
-        Row row = sheet.getRow(rowIndex);
-        if (row == null) {
-            return "";
+    @Test
+    void withoutAnyRowsTheHeadingsAndTheMessageRemain() throws Exception {
+        Map<String, Object> data = All7.data();
+        data.put("dwp", List.of());
+        data.put("surcharge", List.of());
+        try (Workbook workbook = All7.render(All7.workbook(), data)) {
+            Sheet sheet = workbook.getSheetAt(0);
+            assertEquals(List.of(All7.HEADINGS), shown(sheet, 5, 5));
+            assertEquals(NO_SURCHARGES, shown(sheet, 6, 5));
+            assertEquals(6, sheet.getLastRowNum());
         }
-        Cell cell = row.getCell(column);
-        return cell == null ? "" : FORMATTER.formatCellValue(cell);
     }
 }

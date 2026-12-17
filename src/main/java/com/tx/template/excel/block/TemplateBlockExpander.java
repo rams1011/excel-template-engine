@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Lays out a sheet's repeating rows: {@code #each} and {@code #if} blocks, and one-row list tables
- * ({@code {{items.name}}} outside any block). Marker rows are removed.
+ * ({@code {{dwp.COMPANY_CD}}} outside any block). Marker rows are removed.
  *
  * <p>The whole sheet is laid out in one pass, without POI's {@code shiftRows}: in POI 5.2 every
  * {@code shiftRows} call costs time quadratic in the sheet's row count, which made nested blocks and big

@@ -1,9 +1,9 @@
 package com.tx.template.excel;
 
-import com.tx.template.exception.TemplateException;
+import com.tx.template.All7;
 import com.tx.template.excel.factory.ExcelTemplateFactory;
 import com.tx.template.excel.factory.ExcelTemplateLayout;
-import org.apache.poi.ss.usermodel.Row;
+import com.tx.template.exception.TemplateException;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
@@ -14,13 +14,13 @@ import org.junit.jupiter.api.io.TempDir;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTHeaderFooter;
 
 import java.io.ByteArrayInputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
+import static com.tx.template.All7.shown;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -33,26 +33,24 @@ class ExcelTemplateFilesTest {
 
     @Test
     void ampersandsInHeaderAndFooterValuesPrintLiterally() throws Exception {
-        byte[] template;
-        String rawHeader;
-        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
-            XSSFSheet sheet = workbook.createSheet("S");
-            sheet.getHeader().setLeft("{{left}}");
-            sheet.getHeader().setCenter("{{company}} - &P");
-            sheet.getHeader().setRight("Fixed");
-            sheet.getFooter().setCenter("{{company}}");
-            sheet.getFirstHeader().setCenter("First {{company}}");
-            rawHeader = sheet.getCTWorksheet().getHeaderFooter().getOddHeader();
-            template = bytes(workbook);
-        }
+        XSSFWorkbook workbook = All7.workbook();
+        XSSFSheet sheet = workbook.getSheetAt(0);
+        sheet.getHeader().setLeft("{{SURCHARGE_TEXT}}");
+        sheet.getHeader().setCenter("{{ACCOUNT_NAME}} - &P");
+        sheet.getHeader().setRight("Fixed");
+        sheet.getFooter().setCenter("{{ACCOUNT_NAME}}");
+        sheet.getFirstHeader().setCenter("First {{ACCOUNT_NAME}}");
+        String rawHeader = sheet.getCTWorksheet().getHeaderFooter().getOddHeader();
+        Map<String, Object> data = All7.data();
+        data.put("ACCOUNT_NAME", "AT&T R&D");
+        data.put("SURCHARGE_TEXT", "Q&A &R");
 
-        byte[] rendered = ExcelTemplateEngine.render(new ByteArrayInputStream(template),
-                Map.of("company", "AT&T R&D", "left", "Q&A &R"));
+        byte[] rendered = ExcelTemplateEngine.render(new ByteArrayInputStream(All7.bytes(workbook)), data);
 
         try (XSSFWorkbook out = new XSSFWorkbook(new ByteArrayInputStream(rendered))) {
             CTHeaderFooter text = out.getSheetAt(0).getCTWorksheet().getHeaderFooter();
             // Inserted & is doubled; the template's own &L/&C/&R/&P codes are untouched.
-            assertEquals(rawHeader.replace("{{left}}", "Q&&A &&R").replace("{{company}}", "AT&&T R&&D"),
+            assertEquals(rawHeader.replace("{{SURCHARGE_TEXT}}", "Q&&A &&R").replace("{{ACCOUNT_NAME}}", "AT&&T R&&D"),
                     text.getOddHeader());
             assertEquals("&CAT&&T R&&D", text.getOddFooter());
             assertEquals("&CFirst AT&&T R&&D", text.getFirstHeader());
@@ -61,13 +59,14 @@ class ExcelTemplateFilesTest {
 
     @Test
     void renderingOverTheTemplateFileReplacesIt() throws Exception {
-        Path file = tempDir.resolve("report.xlsx");
-        Files.write(file, workbookWith("{{title}}"));
+        Path file = tempDir.resolve("quicksolver-all7-ytd.xlsx");
+        Files.copy(All7.templatePath(), file);
 
-        ExcelTemplateEngine.render(file, file, Map.of("title", "Done"));
+        ExcelTemplateEngine.render(file, file, All7.data());
 
         try (Workbook out = WorkbookFactory.create(file.toFile())) {
-            assertEquals("Done", out.getSheetAt(0).getRow(0).getCell(0).getStringCellValue());
+            assertEquals(List.of("YTD Through: 10/2026"), shown(out.getSheetAt(0), 3, 1));
+            assertEquals(List.of("01", "DWP"), shown(out.getSheetAt(0), 6, 2));
         }
         assertEquals(List.of(file), files());
     }
@@ -75,12 +74,12 @@ class ExcelTemplateFilesTest {
     @Test
     void failedRenderLeavesExistingOutputAndNoTemporaryFile() throws Exception {
         Path template = tempDir.resolve("bad.xlsx");
-        Files.write(template, workbookWith("{{/if}}"));
-        Path output = tempDir.resolve("out.xlsx");
+        Files.write(template, All7.bytes(All7.workbook("A15", "{{/if}}")));
+        Path output = tempDir.resolve("quicksolver_all7_ytd_202610.xlsx");
         byte[] previous = "previous report".getBytes();
         Files.write(output, previous);
 
-        assertThrows(TemplateException.class, () -> ExcelTemplateEngine.render(template, output, Map.of()));
+        assertThrows(TemplateException.class, () -> ExcelTemplateEngine.render(template, output, All7.data()));
 
         assertArrayEquals(previous, Files.readAllBytes(output));
         assertEquals(List.of(template, output), files());
@@ -88,39 +87,30 @@ class ExcelTemplateFilesTest {
 
     @Test
     void renderCreatesMissingOutputDirectories() throws Exception {
-        Path template = tempDir.resolve("t.xlsx");
-        Files.write(template, workbookWith("{{title}}"));
-        Path output = tempDir.resolve("a/b/out.xlsx");
+        Path output = tempDir.resolve("all7/2026/quicksolver_all7_ytd_202610.xlsx");
 
-        ExcelTemplateEngine.render(template, output, Map.of("title", "x"));
+        ExcelTemplateEngine.render(All7.templatePath(), output, All7.data());
 
         try (Workbook out = WorkbookFactory.create(output.toFile())) {
-            assertEquals("x", out.getSheetAt(0).getRow(0).getCell(0).getStringCellValue());
+            assertEquals(List.of("YTD Through: 10/2026"), shown(out.getSheetAt(0), 3, 1));
         }
     }
 
+    /** A filled All7 report as the sample: its headings name the fields of the list. */
     @Test
     void factoryCanWriteTheTemplateOverItsSample() throws Exception {
         Path sample = tempDir.resolve("sample.xlsx");
-        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
-            Sheet sheet = workbook.createSheet("S");
-            row(sheet, 0, "Payroll");
-            row(sheet, 1, "Name", "Amount");
-            row(sheet, 2, "Ada", "700");
-            row(sheet, 3, "Bob", "550");
-            try (OutputStream out = Files.newOutputStream(sample)) {
-                workbook.write(out);
-            }
-        }
+        ExcelTemplateEngine.render(All7.templatePath(), sample, All7.data());
 
         ExcelTemplateFactory.writeTemplate(sample, sample,
-                new ExcelTemplateLayout().header(0, 0, "title").table(1, 2, "items"));
+                new ExcelTemplateLayout().header(3, 0, "YTD_THROUGH").table(5, 6, "dwp"));
 
         try (Workbook out = WorkbookFactory.create(sample.toFile())) {
             Sheet sheet = out.getSheetAt(0);
-            assertEquals("{{title}}", sheet.getRow(0).getCell(0).getStringCellValue());
-            assertEquals("{{items.amount}}", sheet.getRow(2).getCell(1).getStringCellValue());
-            assertEquals(2, sheet.getLastRowNum());
+            assertEquals(List.of("{{YTD_THROUGH}}"), shown(sheet, 3, 1));
+            assertEquals(List.of("{{dwp.companyCode}}", "{{dwp.accountName}}", "{{dwp.standardPremium}}",
+                    "{{dwp.effectiveDIARate}}", "{{dwp.surcharge}}"), shown(sheet, 6, 5));
+            assertEquals(6, sheet.getLastRowNum());
         }
         assertEquals(List.of(sample), files());
     }
@@ -128,26 +118,6 @@ class ExcelTemplateFilesTest {
     private List<Path> files() throws Exception {
         try (Stream<Path> list = Files.list(tempDir)) {
             return list.sorted().toList();
-        }
-    }
-
-    private static byte[] workbookWith(String a1) throws Exception {
-        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
-            row(workbook.createSheet("S"), 0, a1);
-            return bytes(workbook);
-        }
-    }
-
-    private static byte[] bytes(Workbook workbook) throws Exception {
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-        workbook.write(out);
-        return out.toByteArray();
-    }
-
-    private static void row(Sheet sheet, int index, String... values) {
-        Row row = sheet.createRow(index);
-        for (int i = 0; i < values.length; i++) {
-            row.createCell(i).setCellValue(values[i]);
         }
     }
 }
