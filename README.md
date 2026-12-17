@@ -483,6 +483,22 @@ CsvTemplateOptions options = CsvTemplateOptions.defaults()
 
 In strict mode the missing names are reported after the lines were written to the stream. Render to a `Path`, which is only replaced on success, or discard the stream.
 
+### Rows without a template
+
+`CsvTable` writes rows as they are: a header line with the column names, then one line per row with the values in the same order. Values are written as placeholders without a format are, with the same quoting, formula protection and options (`strict` does not apply). No rows give the header only.
+
+```java
+CsvTable.write(List.of("POLICY_NO", "PREMIUM", "EFFECTIVE_DATE"), rows, out, options);
+```
+
+```
+POLICY_NO,PREMIUM,EFFECTIVE_DATE
+P-1001,1250.00,2026-03-01
+P-1002,,2026-04-15
+```
+
+A column that a row does not have is an empty field. A value that can't be written fails with a `TemplateException` that names its row and column, such as `row 2, column NAME: the value has characters that windows-1252 can't hold`.
+
 ---
 
 ## Recipes
