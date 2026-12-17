@@ -9,19 +9,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * A CSV template: the file as it should look, with placeholders where the values go. The syntax is the Excel
- * template's, line by line:
- * <ul>
- *     <li>{@code {{name}}}, {@code {{a.b}}} and {@code {{@root.name}}} are values; {@code {{name:format}}} formats a
- *     number ({@code 0.00}, {@code #,##0.00}) or a date ({@code yyyyMMdd}).</li>
- *     <li>A line with {@code {{list.field}}} is written once per item of the list, and not at all for an empty
- *     list.</li>
- *     <li>{@code {{#each list}}}, {@code {{#if x}}} and {@code {{#unless x}}}, each on a line of its own and closed
- *     by {@code {{/each}}}, {@code {{/if}}} or {@code {{/unless}}}, repeat or show the lines between them. Inside
- *     {@code #each}, {@code {{field}}} is the item's field. Blocks may be nested.</li>
- *     <li>Every other text is written as it is.</li>
- * </ul>
- * A placeholder must be a whole field, so that its value can be quoted when needed. Names ignore case.
+ * A parsed CSV template: the file as it should look, with placeholders such as {@code {{name}}} or
+ * {@code {{name:0.00}}} as whole fields. A line that uses a list's fields is written once per item, and
+ * {@code #each}, {@code #if} and {@code #unless} blocks, each marker on a line of its own, repeat or show lines.
  */
 public final class CsvTemplate {
 
@@ -41,7 +31,11 @@ public final class CsvTemplate {
         /** Shows them when the value is false, empty or missing. */
         UNLESS;
 
-        /** As in the template: {@code each}, {@code if}, {@code unless}. */
+        /**
+         * Returns the word used in the template.
+         *
+         * @return {@code each}, {@code if} or {@code unless}
+         */
         public String word() {
             return name().toLowerCase(Locale.ROOT);
         }
@@ -51,14 +45,30 @@ public final class CsvTemplate {
     public sealed interface Part permits Line, Block {
     }
 
-    /** @param number the line in the template, from 1 */
+    /**
+     * A line of the file.
+     *
+     * @param number the line in the template, from 1
+     * @param fields the line's fields
+     */
     public record Line(int number, List<Field> fields) implements Part {
     }
 
-    /** @param number the line of the block's opening marker */
+    /**
+     * A block of lines.
+     *
+     * @param kind   what the block does with its lines
+     * @param path   the value the block uses
+     * @param number the line of the block's open marker, from 1
+     * @param parts  the lines and blocks inside it
+     */
     public record Block(Kind kind, String path, int number, List<Part> parts) implements Part {
 
-        /** The opening marker as it is written in the template. */
+        /**
+         * Returns the open marker as written in the template.
+         *
+         * @return the marker, such as {@code {{#each dwp}}}
+         */
         public String marker() {
             return "{{#" + kind.word() + " " + path + "}}";
         }
@@ -68,14 +78,22 @@ public final class CsvTemplate {
     public sealed interface Field permits Text, Placeholder {
     }
 
-    /** Fixed text, written as it is in the template, quotes included. */
+    /**
+     * Fixed text, written as it is in the template, quotes included.
+     *
+     * @param text the field's text
+     */
     public record Text(String text) implements Field {
     }
 
-    /** @param format {@code null} for none */
+    /**
+     * A value.
+     *
+     * @param path   dotted path of the value
+     * @param format number or date format, or {@code null} for none
+     */
     public record Placeholder(String path, String format) implements Field {
 
-        /** As it is written in the template. */
         @Override
         public String toString() {
             return "{{" + path + (format == null ? "" : ":" + format) + "}}";
@@ -83,18 +101,16 @@ public final class CsvTemplate {
     }
 
     /**
-     * A name the template uses: a placeholder, or the value a block opens on. For checking names against the data
-     * that will be given before any is there.
+     * A name the template uses, for checking names before there is data.
      *
      * @param line   the line in the template, from 1
-     * @param block  the kind of block this opens, {@code null} for a placeholder
-     * @param format {@code null} for none, and for blocks
-     * @param within the paths of the {@code #each} blocks around it, outermost first: inside one a name may be a
-     *               field of the item
+     * @param block  the kind of block this opens, or {@code null} for a placeholder
+     * @param path   the name's dotted path
+     * @param format the placeholder's format, or {@code null} for none and for blocks
+     * @param within paths of the {@code #each} blocks around it, outermost first
      */
     public record Use(int line, Kind block, String path, String format, List<String> within) {
 
-        /** As it is written in the template. */
         @Override
         public String toString() {
             return block != null ? "{{#" + block.word() + " " + path + "}}" : new Placeholder(path, format).toString();
@@ -113,26 +129,37 @@ public final class CsvTemplate {
         this.uses = List.copyOf(uses);
     }
 
-    /** Never fails: what is wrong with the template is in {@link #problems()}. */
+    /**
+     * Parses a template. It never fails: mistakes are listed in {@link #problems()}.
+     *
+     * @param text      the template's text
+     * @param delimiter the character between fields
+     * @return the parsed template
+     */
     public static CsvTemplate parse(String text, char delimiter) {
         return new Parser(delimiter).parse(text);
     }
 
-    /** The delimiter the template was read with. */
+    /** Returns the delimiter the template was read with. */
     public char delimiter() {
         return delimiter;
     }
 
+    /** Returns the template's lines and blocks, top to bottom. */
     public List<Part> parts() {
         return parts;
     }
 
-    /** What is wrong with the template, whatever the data, each starting with {@code line N:}. Empty if nothing. */
+    /**
+     * Returns the template's mistakes, whatever the data.
+     *
+     * @return each mistake, starting with {@code line N:}; empty when there are none
+     */
     public List<String> problems() {
         return problems;
     }
 
-    /** Every name the template uses, in the order written. */
+    /** Returns every name the template uses, in the order written. */
     public List<Use> uses() {
         return uses;
     }
@@ -147,15 +174,17 @@ public final class CsvTemplate {
         /** The blocks open at the current line, innermost first. */
         private final Deque<OpenBlock> open = new ArrayDeque<>();
 
+        /** Creates a parser for a delimiter. */
         Parser(char delimiter) {
             this.delimiter = delimiter;
         }
 
+        /** Parses the whole text and reports blocks that are not closed. */
         CsvTemplate parse(String text) {
             String[] lines = text.split("\n", -1);
             int count = lines.length;
             if (count > 0 && lines[count - 1].isEmpty()) {
-                count--; // the line break at the end of the last line
+                count--; // The line break at the end of the last line.
             }
             for (int i = 0; i < count; i++) {
                 String line = lines[i].endsWith("\r") ? lines[i].substring(0, lines[i].length() - 1) : lines[i];
@@ -172,6 +201,7 @@ public final class CsvTemplate {
             return new CsvTemplate(delimiter, top, problems, uses);
         }
 
+        /** Parses one line: an open marker, a close marker or a line of fields. */
         private void parseLine(int number, String line) {
             String trimmed = line.strip();
             Matcher opening = OPEN.matcher(trimmed);
@@ -211,13 +241,14 @@ public final class CsvTemplate {
             (open.isEmpty() ? top : open.peek().parts).add(parsed);
         }
 
+        /** Closes the innermost open block and adds it to its parent. */
         private void close() {
             OpenBlock block = open.pop();
             (open.isEmpty() ? top : open.peek().parts).add(new Block(block.kind, block.path, block.number,
                     List.copyOf(block.parts)));
         }
 
-        /** The paths of the open {@code #each} blocks, outermost first. */
+        /** Returns the paths of the open {@code #each} blocks, outermost first. */
         private List<String> eachPaths() {
             List<String> paths = new ArrayList<>();
             open.descendingIterator().forEachRemaining(block -> {
@@ -228,6 +259,7 @@ public final class CsvTemplate {
             return paths;
         }
 
+        /** Splits a line into fields, keeping quoted fields and formats that contain the delimiter whole. */
         private List<Field> fields(int number, String line) {
             List<Field> fields = new ArrayList<>();
             int i = 0;
@@ -255,11 +287,11 @@ public final class CsvTemplate {
                 if (i >= length) {
                     return fields;
                 }
-                i++; // the delimiter
+                i++; // Skip the delimiter.
             }
         }
 
-        /** Just past the quote that closes the field, or -1. */
+        /** Returns the index just past the quote that closes the field, or -1 when there is none. */
         private static int closingQuote(String line, int i) {
             while (i < line.length()) {
                 if (line.charAt(i) == '"') {
@@ -274,6 +306,7 @@ public final class CsvTemplate {
             return -1;
         }
 
+        /** Reads one field as fixed text or a placeholder, recording mistakes. */
         private Field field(int number, String text) {
             if (!text.contains("{{") && !text.contains("}}")) {
                 return new Text(text);
@@ -311,12 +344,14 @@ public final class CsvTemplate {
         private final int number;
         private final List<Part> parts = new ArrayList<>();
 
+        /** Creates an open block. */
         OpenBlock(Kind kind, String path, int number) {
             this.kind = kind;
             this.path = path;
             this.number = number;
         }
 
+        /** Returns the open marker as written in the template. */
         String marker() {
             return "{{#" + kind.word() + " " + path + "}}";
         }

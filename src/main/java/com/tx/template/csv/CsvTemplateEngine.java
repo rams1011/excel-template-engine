@@ -4,6 +4,7 @@ import com.tx.template.data.TemplateData;
 import com.tx.template.exception.TemplateException;
 import com.tx.template.exception.TemplateSyntaxException;
 import com.tx.template.io.AtomicFiles;
+import lombok.extern.slf4j.Slf4j;
 
 import java.io.BufferedWriter;
 import java.io.ByteArrayOutputStream;
@@ -21,14 +22,10 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Fills a CSV template ({@link CsvTemplate}) from data: a {@link java.util.Map}, a record or a JavaBean, the same as
- * {@link com.tx.template.excel.ExcelTemplateEngine}. Values are quoted when they need it, so they never change the
- * file's form.
- *
- * <p>A template with mistakes fails with a {@link TemplateSyntaxException} before anything is written. A value that
- * can't be written (a format that does not suit it, a character the charset can't hold) fails with a
- * {@link TemplateException}.</p>
+ * Fills a CSV template ({@link CsvTemplate}) with data from a map, a record or a JavaBean. Values are quoted when
+ * needed, so they never change the file's layout.
  */
+@Slf4j
 public final class CsvTemplateEngine {
 
     private static final char BOM = '﻿';
@@ -37,22 +34,41 @@ public final class CsvTemplateEngine {
     }
 
     /**
-     * Renders {@code template}, read as UTF-8, to {@code output}, creating parent directories if needed.
-     * {@code output} only changes once rendering succeeded.
+     * Renders a template file to an output file. The output file changes only when rendering succeeds.
+     *
+     * @param template the template file, read as UTF-8
+     * @param output   file to write; its parent folders are created if needed
+     * @param data     the values for the template
+     * @param options delimiter, character set and other settings; {@code null} for the defaults
+     * @throws TemplateSyntaxException if the template has mistakes
+     * @throws TemplateException        if a value cannot be written or a file cannot be read or written
      */
     public static void render(Path template, Path output, Object data, CsvTemplateOptions options) {
         if (template == null || output == null) {
             throw new TemplateException("CSV template and output paths are required");
         }
+        long started = System.nanoTime();
+        int[] lines = new int[1];
         try {
             String text = Files.readString(template, StandardCharsets.UTF_8);
-            AtomicFiles.write(output, out -> render(text, out, data, options));
+            AtomicFiles.write(output, out -> lines[0] = fill(text, out, data, options));
         } catch (IOException exception) {
             throw new TemplateException("Failed to render CSV template: " + template, exception);
         }
+        log.info("CSV template {} rendered to {}: {} lines in {} ms", template.getFileName(), output.getFileName(),
+                lines[0], (System.nanoTime() - started) / 1_000_000);
     }
 
-    /** Renders the template read from {@code template} into {@code output}. */
+    /**
+     * Renders a template read from a reader into a stream.
+     *
+     * @param template reads the template's text
+     * @param output   stream to write to; it is flushed and left open
+     * @param data     the values for the template
+     * @param options delimiter, character set and other settings; {@code null} for the defaults
+     * @throws TemplateSyntaxException if the template has mistakes
+     * @throws TemplateException        if the template cannot be read or a value cannot be written
+     */
     public static void render(Reader template, OutputStream output, Object data, CsvTemplateOptions options) {
         StringWriter text = new StringWriter();
         try {
@@ -63,15 +79,40 @@ public final class CsvTemplateEngine {
         render(text.toString(), output, data, options);
     }
 
-    /** Renders {@code template}, the template's text, into a byte array. */
+    /**
+     * Renders a template's text into bytes.
+     *
+     * @param template the template's text
+     * @param data     the values for the template
+     * @param options delimiter, character set and other settings; {@code null} for the defaults
+     * @return the CSV file's bytes
+     * @throws TemplateSyntaxException if the template has mistakes
+     * @throws TemplateException        if a value cannot be written
+     */
     public static byte[] render(String template, Object data, CsvTemplateOptions options) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         render(template, out, data, options);
         return out.toByteArray();
     }
 
-    /** Renders {@code template}, the template's text, into {@code output}, which is flushed and left open. */
+    /**
+     * Renders a template's text into a stream.
+     *
+     * @param template the template's text
+     * @param output   stream to write to; it is flushed and left open
+     * @param data     the values for the template
+     * @param options delimiter, character set and other settings; {@code null} for the defaults
+     * @throws TemplateSyntaxException if the template has mistakes
+     * @throws TemplateException        if a value cannot be written
+     */
     public static void render(String template, OutputStream output, Object data, CsvTemplateOptions options) {
+        long started = System.nanoTime();
+        int lines = fill(template, output, data, options);
+        log.info("CSV template rendered: {} lines in {} ms", lines, (System.nanoTime() - started) / 1_000_000);
+    }
+
+    /** Checks and renders the template, and returns the number of lines written. */
+    private static int fill(String template, OutputStream output, Object data, CsvTemplateOptions options) {
         if (template == null || output == null) {
             throw new TemplateException("CSV template and output stream are required");
         }
@@ -83,21 +124,31 @@ public final class CsvTemplateEngine {
         if (settings.bom() && !settings.charset().newEncoder().canEncode(BOM)) {
             throw new TemplateException("A byte order mark is only for Unicode charsets, not " + settings.charset().name());
         }
+        log.debug("Rendering a CSV template: delimiter '{}', {}{}, strict {}", settings.delimiter(),
+                settings.charset().name(), settings.bom() ? " with BOM" : "", settings.strict());
         try {
-            new Filling(settings, new TemplateData(data, settings.strict(), settings.dates()), output).fill(parsed);
+            return new Filling(settings, new TemplateData(data, settings.strict(), settings.dates()), output).fill(parsed);
         } catch (UncheckedIOException exception) {
             throw new TemplateException("Failed to write the CSV file", exception.getCause());
         }
     }
 
-    /** One render. */
+    /** The state of one render: the settings, the data and the output. */
     private static final class Filling {
 
         private final CsvTemplateOptions options;
         private final TemplateData data;
         private final CharsetEncoder encoder;
         private final Writer out;
+        private int lines;
 
+        /**
+         * Creates a render.
+         *
+         * @param options the render's settings
+         * @param data    the values for the template
+         * @param output  stream to write to
+         */
         Filling(CsvTemplateOptions options, TemplateData data, OutputStream output) {
             this.options = options;
             this.data = data;
@@ -105,7 +156,13 @@ public final class CsvTemplateEngine {
             this.out = new BufferedWriter(new OutputStreamWriter(output, options.charset()));
         }
 
-        void fill(CsvTemplate template) {
+        /**
+         * Writes the whole template.
+         *
+         * @param template the parsed template
+         * @return the number of lines written
+         */
+        int fill(CsvTemplate template) {
             try {
                 if (options.bom()) {
                     out.write(BOM);
@@ -116,9 +173,14 @@ public final class CsvTemplateEngine {
                 throw new UncheckedIOException(exception);
             }
             data.checkNoneMissing();
+            return lines;
         }
 
-        /** @param row which item the lines are for, for messages: {@code ", row 3"}, or empty */
+        /**
+         * Writes a list of template parts, repeating {@code #each} blocks and skipping hidden {@code #if} blocks.
+         *
+         * @param row the list item the parts are for, for messages, such as {@code ", row 3"}; empty for none
+         */
         private void parts(List<CsvTemplate.Part> parts, TemplateData scope, String row) throws IOException {
             for (CsvTemplate.Part part : parts) {
                 if (part instanceof CsvTemplate.Line line) {
@@ -147,7 +209,7 @@ public final class CsvTemplateEngine {
             }
         }
 
-        /** A line, or one per item if it names a list's fields. */
+        /** Writes a line, or one line per item when it uses a list's fields. */
         private void line(CsvTemplate.Line line, TemplateData scope, String row) throws IOException {
             data.at("line " + line.number());
             String list = null;
@@ -171,6 +233,7 @@ public final class CsvTemplateEngine {
             }
         }
 
+        /** Writes one line with its values, checking each against the character set. */
         private void write(CsvTemplate.Line line, TemplateData scope, String row) throws IOException {
             char delimiter = options.delimiter();
             StringBuilder text = new StringBuilder();
@@ -203,6 +266,7 @@ public final class CsvTemplateEngine {
             }
             out.write(text.toString());
             out.write(options.lineSeparator());
+            lines++;
         }
     }
 }

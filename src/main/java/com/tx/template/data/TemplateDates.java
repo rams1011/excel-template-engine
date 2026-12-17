@@ -20,21 +20,12 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * How one render turns Java date and time values into Excel dates and text (Excel and CSV templates).
- *
- * <p>Excel dates have no time zone, so every value becomes a wall-clock date and time:</p>
- * <ul>
- *   <li>{@link LocalDate}, {@link LocalDateTime}, {@link LocalTime} as they are;</li>
- *   <li>{@link java.sql.Date}, {@link java.sql.Timestamp} and {@link java.sql.Time} as the database
- *   value they hold ({@code toLocalDate()} and the like), so a {@code TIMESTAMP} column shows what the
- *   database stores;</li>
- *   <li>instants ({@link Instant}, {@link OffsetDateTime}, {@link ZonedDateTime}, {@link java.util.Date},
- *   {@link Calendar}) in the render's time zone, the JVM's default unless set.</li>
- * </ul>
+ * Converts date and time values to Excel date numbers and text for one render. Local values and JDBC dates are
+ * used as they are; instants such as {@link Instant} and {@link java.util.Date} are shown in the render's zone.
  */
 public final class TemplateDates {
 
-    /** What a value holds, which decides its format. */
+    /** What a date value holds, which decides its format. */
     public enum Kind { DATE, DATE_TIME, TIME }
 
     private static final List<Function<String, Object>> PARSERS = List.of(
@@ -47,6 +38,8 @@ public final class TemplateDates {
     private boolean use1904;
 
     /**
+     * Creates the date settings for a render.
+     *
      * @param zone        zone that instants are shown in
      * @param cellFormats Excel number format per kind, for a cell whose format is General
      * @param textFormats Java format per kind, for dates written as text
@@ -57,29 +50,50 @@ public final class TemplateDates {
         this.textFormats = Map.copyOf(textFormats);
     }
 
-    /** Defaults: JVM zone, Excel's regional short date formats, ISO-style text. */
+    /**
+     * Returns the default date settings: the JVM's zone, Excel's short date formats and ISO-style text.
+     *
+     * @return the default settings
+     */
     public static TemplateDates defaults() {
         return new TemplateDates(ZoneId.systemDefault(), defaultCellFormats(), defaultTextFormats());
     }
 
-    /** {@code m/d/yy}, {@code m/d/yy h:mm}, {@code h:mm:ss}: Excel's built-in formats, shown in the reader's regional style. */
+    /**
+     * Returns Excel's built-in date formats, which Excel shows in the reader's regional style.
+     *
+     * @return {@code m/d/yy}, {@code m/d/yy h:mm} and {@code h:mm:ss} by kind
+     */
     public static Map<Kind, String> defaultCellFormats() {
         return Map.of(Kind.DATE, "m/d/yy", Kind.DATE_TIME, "m/d/yy h:mm", Kind.TIME, "h:mm:ss");
     }
 
-    /** {@code 2026-03-01}, {@code 2026-03-01 14:30:00}, {@code 14:30:00}. */
+    /**
+     * Returns the default text formats.
+     *
+     * @return formats that give {@code 2026-03-01}, {@code 2026-03-01 14:30:00} and {@code 14:30:00}, by kind
+     */
     public static Map<Kind, DateTimeFormatter> defaultTextFormats() {
         return Map.of(Kind.DATE, DateTimeFormatter.ISO_LOCAL_DATE,
                 Kind.DATE_TIME, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"),
                 Kind.TIME, DateTimeFormatter.ofPattern("HH:mm:ss"));
     }
 
-    /** Whether the workbook counts dates from 1904 (old Mac files) rather than 1900. */
+    /**
+     * Sets whether the workbook counts dates from 1904, as old Mac files do, instead of 1900.
+     *
+     * @param use1904 {@code true} for the 1904 date system
+     */
     public void use1904(boolean use1904) {
         this.use1904 = use1904;
     }
 
-    /** The kind of a date or time value, or {@code null} for anything else. */
+    /**
+     * Returns the kind of a date or time value.
+     *
+     * @param value any value
+     * @return the kind, or {@code null} when the value is not a date or time
+     */
     public static Kind kind(Object value) {
         if (value instanceof LocalDate || value instanceof java.sql.Date) {
             return Kind.DATE;
@@ -95,8 +109,10 @@ public final class TemplateDates {
     }
 
     /**
-     * The Excel date number for {@code value}, or {@code null} if it is not a date or time, or lies
-     * before Excel's first date (1900, or 1904).
+     * Converts a date or time to an Excel date number.
+     *
+     * @param value any value
+     * @return the date number, or {@code null} when the value is not a date or is before Excel's first date
      */
     public Double serial(Object value) {
         Kind kind = kind(value);
@@ -111,7 +127,12 @@ public final class TemplateDates {
         return serial < 0 ? null : serial;
     }
 
-    /** {@code value} as text in this render's text format, or {@code null} if it is not a date or time. */
+    /**
+     * Formats a date or time with this render's text format.
+     *
+     * @param value any value
+     * @return the text, or {@code null} when the value is not a date or time
+     */
     public String text(Object value) {
         Kind kind = kind(value);
         if (kind == null) {
@@ -126,8 +147,10 @@ public final class TemplateDates {
     }
 
     /**
-     * {@code value} as the local date, date-time or time it shows (instants in this render's zone), or {@code null}
-     * if it is not a date or time. For text formats of one's own.
+     * Converts a date or time to the local value it shows, with instants in this render's zone.
+     *
+     * @param value any value
+     * @return a local date, date-time or time, or {@code null} when the value is not a date or time
      */
     public java.time.temporal.Temporal local(Object value) {
         Kind kind = kind(value);
@@ -141,15 +164,21 @@ public final class TemplateDates {
         };
     }
 
-    /** Excel number format for {@code kind}, applied to a cell whose own format is General. */
+    /**
+     * Returns the Excel format for a kind of date, used in cells whose format is General.
+     *
+     * @param kind the kind of date
+     * @return the Excel number format
+     */
     public String cellFormat(Kind kind) {
         return cellFormats.get(kind);
     }
 
     /**
-     * Reads ISO text ({@code 2026-03-01}, {@code 2026-03-01T14:30}, {@code 2026-03-01 14:30:00},
-     * {@code 2026-03-01T14:30:00-06:00}, {@code 14:30}) as a date value, for a date-formatted cell;
-     * {@code null} if the text is not one.
+     * Reads ISO text as a date or time, for a cell with a date format.
+     *
+     * @param text text such as {@code 2026-03-01}, {@code 2026-03-01 14:30:00} or {@code 2026-03-01T14:30:00-06:00}
+     * @return the date or time, or {@code null} when the text is not one
      */
     public static Object parse(String text) {
         String value = text.trim();
@@ -161,17 +190,26 @@ public final class TemplateDates {
             try {
                 return parser.apply(iso);
             } catch (DateTimeParseException notThisOne) {
-                // try the next shape
+                // Try the next format.
             }
         }
         return null;
     }
 
-    /** One derived cell style per template style and kind, so a column of dates adds one style, not one per row. */
+    /**
+     * Returns the dated copy of a cell style, creating it once per style and kind, so a column of dates adds
+     * one style instead of one per row.
+     *
+     * @param baseStyle index of the template cell's style
+     * @param kind      the kind of date
+     * @param create    creates the style and returns its index
+     * @return index of the dated style
+     */
     public short style(short baseStyle, Kind kind, Supplier<Short> create) {
         return styles.computeIfAbsent(((long) baseStyle << 8) | kind.ordinal(), key -> create.get());
     }
 
+    /** Converts a date or date-time to a local date-time, with instants in this render's zone. */
     private LocalDateTime localDateTime(Object value) {
         if (value instanceof LocalDateTime dateTime) {
             return dateTime;
@@ -203,6 +241,7 @@ public final class TemplateDates {
         throw new IllegalArgumentException("Not a date: " + value);
     }
 
+    /** Converts a time value to a local time. */
     private static LocalTime time(Object value) {
         return value instanceof java.sql.Time time ? time.toLocalTime() : (LocalTime) value;
     }

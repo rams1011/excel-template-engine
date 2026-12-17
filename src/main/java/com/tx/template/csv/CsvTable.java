@@ -2,6 +2,7 @@ package com.tx.template.csv;
 
 import com.tx.template.data.TemplateDates;
 import com.tx.template.exception.TemplateException;
+import lombok.extern.slf4j.Slf4j;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -13,18 +14,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Writes rows as a plain CSV file, without a template: a header line with the column names, then one line per row
- * with its values in the same order. Values are written as in a template without formats ({@link CsvValues}):
- * {@code null} is an empty field, a number is never in scientific notation, a date uses the options' text formats.
+ * Writes rows as a CSV file without a template: a header line with the column names, then one line per row.
+ * A column a row does not have is an empty field.
  *
  * <pre>{@code
- * CsvTable.write(List.of("ID", "AMOUNT"), rows, out, CsvTemplateOptions.defaults().bom(true));
+ * CsvTable.write(List.of("COMPANY_CD", "WRITTEN_PREMIUM"), rows, out, CsvTemplateOptions.defaults().bom(true));
  * }</pre>
- *
- * <p>A value that can't be written (binary data, a character the charset can't hold) fails with a
- * {@link TemplateException} that names its row and column. The {@code strict} option does not apply: a column a row
- * does not have is an empty field.</p>
  */
+@Slf4j
 public final class CsvTable {
 
     private static final char BOM = '﻿';
@@ -33,9 +30,13 @@ public final class CsvTable {
     }
 
     /**
-     * @param columns the header, and the key of each value in a row, in the file's order
+     * Writes a header line and one line per row.
+     *
+     * @param columns the column names, in the file's order; each is also the key of a value in a row
      * @param rows    the values of each row by column name
-     * @param output  flushed and left open
+     * @param output  stream to write to; it is flushed and left open
+     * @param options delimiter, character set and other settings; {@code null} for the defaults
+     * @throws TemplateException if a value cannot be written or the stream fails
      */
     public static void write(List<String> columns, List<? extends Map<String, ?>> rows, OutputStream output,
                              CsvTemplateOptions options) {
@@ -50,6 +51,7 @@ public final class CsvTable {
         if (settings.bom() && !encoder.canEncode(BOM)) {
             throw new TemplateException("A byte order mark is only for Unicode charsets, not " + settings.charset().name());
         }
+        long started = System.nanoTime();
         TemplateDates dates = settings.dates();
         char delimiter = settings.delimiter();
         try {
@@ -95,9 +97,11 @@ public final class CsvTable {
         } catch (IOException exception) {
             throw new TemplateException("Failed to write the CSV file", exception);
         }
+        log.info("CSV table written: {} columns, {} rows in {} ms ({}{})", columns.size(), rows.size(),
+                (System.nanoTime() - started) / 1_000_000, settings.charset().name(), settings.bom() ? " with BOM" : "");
     }
 
-    /** @param column the field's place in the line, from 0 */
+    /** Adds a field to the line, after a delimiter unless it is the first field. */
     private static void append(StringBuilder line, int column, String field, char delimiter) {
         if (column > 0) {
             line.append(delimiter);
@@ -105,6 +109,7 @@ public final class CsvTable {
         line.append(field);
     }
 
+    /** Writes the line with its line end and clears it for the next one. */
     private static void end(Writer out, StringBuilder line, CsvTemplateOptions settings) throws IOException {
         out.write(line.toString());
         out.write(settings.lineSeparator());

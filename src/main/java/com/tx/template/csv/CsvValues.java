@@ -16,29 +16,36 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/** Turns values into the text of CSV fields. */
+/** Converts values to the text of CSV fields. */
 public final class CsvValues {
 
-    /** A number's format: {@code 0}, {@code 00}, {@code 0.00}, {@code #,##0.00}, {@code 0.###}. */
+    /** Number formats such as {@code 0}, {@code 0.00}, {@code #,##0.00} and {@code 0.###}. */
     private static final Pattern NUMBER_FORMAT = Pattern.compile("[#,]*0+(\\.0*#*)?");
-    /** Any date and time, to try a format on. */
+    /** A sample date and time to try a format on. */
     private static final LocalDateTime EXAMPLE = LocalDateTime.of(2026, 1, 2, 3, 4, 5);
-    /** What a spreadsheet takes as the start of a formula. */
+    /** Characters a spreadsheet reads as the start of a formula. */
     private static final String FORMULA_START = "=+-@\t\r";
     private static final String NOT_A_FORMAT = "a format is only for numbers and dates";
 
     private CsvValues() {
     }
 
-    /** Whether {@code format} is a number format such as {@code 0.00} or {@code #,##0.00}. */
+    /**
+     * Tells whether a format is a number format.
+     *
+     * @param format the format, such as {@code 0.00} or {@code #,##0.00}
+     * @return {@code true} for a number format
+     */
     public static boolean isNumberFormat(String format) {
         return NUMBER_FORMAT.matcher(format).matches();
     }
 
     /**
-     * Whether {@code format} is a Java date format such as {@code yyyy-MM-dd}.
+     * Tells whether a format is a Java date format.
      *
-     * @param dateOnly the value is a date without a time, so a format with hours is not one for it
+     * @param format   the format, such as {@code yyyy-MM-dd}
+     * @param dateOnly {@code true} when the value has no time, so a format with hours does not suit it
+     * @return {@code true} for a date format that suits the value
      */
     public static boolean isDateFormat(String format, boolean dateOnly) {
         if (format.chars().noneMatch(Character::isLetter)) {
@@ -53,11 +60,14 @@ public final class CsvValues {
     }
 
     /**
-     * The text of a value: {@code null} is empty, a number never in scientific notation, a date with the format or
-     * else with the render's text formats, a list's values joined with commas.
+     * Converts a value to field text. {@code null} is empty, numbers are never in scientific notation and a list's
+     * values are joined with commas.
      *
-     * @param format {@code null} for none
-     * @throws IllegalArgumentException if the format does not suit the value, or the value can't be text
+     * @param value  the value; may be {@code null}
+     * @param format number or date format, or {@code null} for none
+     * @param dates  formats dates that have no format
+     * @return the text
+     * @throws IllegalArgumentException if the format does not suit the value, or the value cannot be text
      */
     public static String text(Object value, String format, TemplateDates dates) {
         if (value == null) {
@@ -82,7 +92,12 @@ public final class CsvValues {
         return value.toString();
     }
 
-    /** Whether a value is text, which a spreadsheet might take for a formula. */
+    /**
+     * Tells whether a value is text, which a spreadsheet might read as a formula.
+     *
+     * @param value the value, or a list whose first item counts
+     * @return {@code true} for text
+     */
     public static boolean isText(Object value) {
         if (value instanceof CharSequence) {
             return true;
@@ -94,10 +109,12 @@ public final class CsvValues {
     }
 
     /**
-     * The field as it goes in the file: quoted if it holds the delimiter, a quote or a line break, with quotes
-     * doubled (RFC 4180).
+     * Writes text as a CSV field, quoted when it holds the delimiter, a quote or a line break (RFC 4180).
      *
-     * @param protect a value starting like a formula gets a {@code '} first
+     * @param text      the field's text
+     * @param delimiter the character between fields
+     * @param protect   {@code true} to put a {@code '} before text that starts like a formula
+     * @return the field as written in the file
      */
     public static String field(String text, char delimiter, boolean protect) {
         String safe = protect && !text.isEmpty() && FORMULA_START.indexOf(text.charAt(0)) >= 0 ? "'" + text : text;
@@ -106,6 +123,7 @@ public final class CsvValues {
         return quote ? '"' + safe.replace("\"", "\"\"") + '"' : safe;
     }
 
+    /** Writes a number in full, never in scientific notation. */
     private static String number(Number number) {
         if (number instanceof BigDecimal decimal) {
             return decimal.toPlainString();
@@ -121,6 +139,7 @@ public final class CsvValues {
         return number.toString();
     }
 
+    /** Formats a number with a number format, rounding half up. */
     private static String formatNumber(Number number, String format) {
         if (!isNumberFormat(format)) {
             throw new IllegalArgumentException("'" + format + "' is not a number format such as 0.00 or #,##0.00");
@@ -130,6 +149,7 @@ public final class CsvValues {
         return decimal.format(number);
     }
 
+    /** Formats a date with a Java date format. */
     private static String formatDate(java.time.temporal.Temporal value, String format) {
         if (isNumberFormat(format)) {
             throw new IllegalArgumentException("'" + format + "' is a number format, but the value is a date");

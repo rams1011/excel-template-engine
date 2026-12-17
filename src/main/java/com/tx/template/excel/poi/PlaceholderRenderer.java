@@ -15,8 +15,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Low-level cell and string substitution. When a cell contains exactly one placeholder, typed values
- * are written to match the cell's existing format; mixed text uses string replacement only.
+ * Fills placeholders in cells and text. A cell that is exactly one placeholder gets a typed value that suits the
+ * cell's format; text around placeholders is filled as a string.
  */
 public final class PlaceholderRenderer {
 
@@ -26,13 +26,17 @@ public final class PlaceholderRenderer {
     private PlaceholderRenderer() {
     }
 
+    /** Returns a matcher that finds the placeholders in text. */
     static Matcher placeholders(String text) {
         return PLACEHOLDER.matcher(text);
     }
 
     /**
-     * Fills the placeholders in a formula's text with Excel literals, so data can never add formula code
-     * (see {@link FormulaPlaceholders}).
+     * Fills the placeholders in a formula with literals, so data never becomes formula code.
+     *
+     * @param formula formula text; may be {@code null}
+     * @param data    the values
+     * @return the filled formula text
      */
     public static String fillFormula(String formula, TemplateData data) {
         if (formula == null || !formula.contains("{{")) {
@@ -41,6 +45,13 @@ public final class PlaceholderRenderer {
         return FormulaPlaceholders.fill(formula, data);
     }
 
+    /**
+     * Fills the placeholders in every cell of a row.
+     *
+     * @param row  the row; may be {@code null}
+     * @param data the values
+     * @throws TemplateException if a filled formula is not valid
+     */
     public static void fillRow(Row row, TemplateData data) {
         if (row == null) {
             return;
@@ -51,8 +62,11 @@ public final class PlaceholderRenderer {
     }
 
     /**
-     * The list key of a one-row table prototype: the root key of the first placeholder in the row that
-     * names a list in {@code data} ({@code {{dwp.COMPANY_CD}}} gives {@code dwp}), or {@code null}.
+     * Finds the list a row repeats for: the first placeholder in the row that names a list's field.
+     *
+     * @param row  the row; may be {@code null}
+     * @param data the values
+     * @return the list's key, such as {@code dwp} for {@code {{dwp.COMPANY_CD}}}, or {@code null} for none
      */
     public static String listKey(Row row, TemplateData data) {
         if (row == null) {
@@ -74,20 +88,30 @@ public final class PlaceholderRenderer {
         return null;
     }
 
-    /** Inline substitution for cells with text around placeholders; lists render as empty. */
+    /**
+     * Fills the placeholders in text. Lists become empty text.
+     *
+     * @param text the text; may be {@code null}
+     * @param data the values
+     * @return the filled text
+     */
     public static String replace(String text, TemplateData data) {
         return replace(text, data, UnaryOperator.identity());
     }
 
     /**
-     * Substitution for Excel print header and footer text. A single {@code &} there starts a code
-     * ({@code &P} page number, {@code &R} right section, ...), so every {@code &} in an inserted value is
-     * doubled to print as a literal ampersand. The template's own codes are left as they are.
+     * Fills the placeholders in print header or footer text. Each {@code &} in a value is doubled, because a
+     * single {@code &} starts a code there, such as {@code &P} for the page number.
+     *
+     * @param text the header or footer text; may be {@code null}
+     * @param data the values
+     * @return the filled text
      */
     public static String replaceInHeaderFooter(String text, TemplateData data) {
         return replace(text, data, value -> value.replace("&", "&&"));
     }
 
+    /** Fills the placeholders in text, escaping each value first. */
     private static String replace(String text, TemplateData data, UnaryOperator<String> escape) {
         if (text == null || text.isEmpty() || !text.contains("{{")) {
             return text;
@@ -104,10 +128,10 @@ public final class PlaceholderRenderer {
     }
 
     /**
-     * Text used to find placeholders: a text cell's text, or a formula cell's formula (not its value) so
-     * {@code {{…}}} inside formulas can be rewritten before Excel recalculates. Numbers, booleans, errors
-     * and blanks cannot hold a placeholder and give {@code null}. Nothing here formats values, so it is
-     * safe to call from any number of threads.
+     * Returns the text of a cell that can hold placeholders. Safe to call from several threads.
+     *
+     * @param cell the cell; may be {@code null}
+     * @return a text cell's text, a formula cell's formula, or {@code null} for other cells
      */
     public static String cellText(Cell cell) {
         if (cell == null) {
@@ -120,6 +144,7 @@ public final class PlaceholderRenderer {
         };
     }
 
+    /** Fills the placeholders in a text or formula cell. */
     private static void fillCell(Cell cell, TemplateData data) {
         if (cell == null) {
             return;
@@ -143,15 +168,18 @@ public final class PlaceholderRenderer {
     }
 
     /**
-     * Writes template {@code text} into {@code cell}, which already carries the template's style. Text
-     * without placeholders is left alone; a whole-cell placeholder is written as a typed value matching
-     * the cell's format; mixed text is replaced as a string.
+     * Writes a template cell's text, filled, into a cell that has the template's style. A cell that is exactly one
+     * placeholder gets a typed value that suits its format.
+     *
+     * @param cell the cell to write
+     * @param text the template cell's text; text without placeholders is left alone
+     * @param data the values
      */
     public static void fillText(Cell cell, String text, TemplateData data) {
         if (text == null || !text.contains("{{")) {
             return;
         }
-        // Whole-cell placeholder → preserve number/date format from the template cell.
+        // A whole-cell placeholder keeps the cell's number or date format.
         Matcher single = PLACEHOLDER.matcher(text);
         if (single.matches()) {
             writeValue(cell, data.get(single.group(1)), data.dates());
@@ -160,7 +188,16 @@ public final class PlaceholderRenderer {
         cell.setCellValue(replace(text, data));
     }
 
-    /** The error for a template formula that is not valid once its placeholders are filled. */
+    /**
+     * Creates the error for a formula that is not valid once its placeholders are filled.
+     *
+     * @param sheet   the sheet's name
+     * @param row     zero-based row of the formula
+     * @param column  zero-based column of the formula
+     * @param formula the template formula
+     * @param cause   POI's parse error
+     * @return the exception to throw
+     */
     public static TemplateException invalidFormula(String sheet, int row, int column, String formula,
                                                         RuntimeException cause) {
         return new TemplateException("Formula in " + sheet + "!" + new CellReference(row, column).formatAsString(false)
@@ -169,7 +206,7 @@ public final class PlaceholderRenderer {
                 cause);
     }
 
-    /** A value as text: dates in the render's text format, decimals in full, lists and nulls empty. */
+    /** Converts a value to text: dates in the render's text format, decimals in full, lists and nulls empty. */
     static String text(Object value, TemplateDates dates) {
         if (value == null || TemplateData.isList(value)) {
             return "";
@@ -238,7 +275,7 @@ public final class PlaceholderRenderer {
         cell.setCellValue(String.valueOf(value));
     }
 
-    /** {@code style} with the render's date format for {@code kind}; made once per style and kind. */
+    /** Returns the style with the render's date format, made once per style and kind of date. */
     private static CellStyle dateStyle(Cell cell, CellStyle style, TemplateDates.Kind kind, TemplateDates dates) {
         Workbook workbook = cell.getSheet().getWorkbook();
         short index = dates.style(style.getIndex(), kind, () -> {

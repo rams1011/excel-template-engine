@@ -69,9 +69,9 @@ class ExcelTemplateFormulaTest {
         }
     }
 
-    /** Each company with its own surcharges and a subtotal of them. */
     @Test
     void nestedEachSubtotalCoversOnlyItsOwnLines() throws Exception {
+        // Each company with its own surcharges and a subtotal of them.
         XSSFWorkbook template = All7.listRows(
                 new String[] {"{{#each dwp}}"},
                 new String[] {"{{COMPANY_CD}}"},
@@ -134,7 +134,7 @@ class ExcelTemplateFormulaTest {
         try (Workbook out = All7.render(template, data())) {
             Sheet result = out.getSheetAt(0);
             assertEquals("Total", text(result, 6, 0));
-            // Without the fix these would still say A8, which is now the "Unrelated" row.
+            // These must not still point to A8, which is now the "Unrelated" row.
             assertEquals("SUM(0)", formula(result, 6, 1));
             assertEquals("0*2", formula(result, 6, 2));
             FormulaEvaluator evaluator = out.getCreationHelper().createFormulaEvaluator();
@@ -142,9 +142,9 @@ class ExcelTemplateFormulaTest {
         }
     }
 
-    /** Premiums of 1 and 2, with a premium of 100 only in a snapshot run. */
     @Test
     void falseIfTrimsRangesThatOverlapTheRemovedRows() throws Exception {
+        // Premiums of 1 and 2, with a premium of 100 only in a snapshot run.
         XSSFWorkbook template = All7.listRows(
                 new String[] {"1"},
                 new String[] {"{{#if SNAPSHOT}}"},

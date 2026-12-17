@@ -4,8 +4,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * A visible block command occupying a whole cell: {@code {{#each path}}}, {@code {{#if path}}},
- * {@code {{#unless path}}}, or the matching {@code {{/each}}}, {@code {{/if}}}, {@code {{/unless}}}.
+ * A block command that fills a whole cell: {@code {{#each path}}}, {@code {{#if path}}}, {@code {{#unless path}}}
+ * or the matching close marker.
+ *
+ * @param kind   which command, open or close
+ * @param path   data path of an open marker; empty for a close marker
+ * @param row    zero-based row of the cell
+ * @param column zero-based column of the cell
  */
 public record TemplateMarker(Kind kind, String path, int row, int column) {
 
@@ -13,6 +18,7 @@ public record TemplateMarker(Kind kind, String path, int row, int column) {
             "^\\{\\{\\s*#(each|if|unless)\\s+((?:@root\\.)?[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)\\s*}}$");
     private static final Pattern CLOSE = Pattern.compile("^\\{\\{\\s*/(each|if|unless)\\s*}}$");
 
+    /** The block commands, each as an open and a close marker. */
     public enum Kind {
         EACH_OPEN,
         IF_OPEN,
@@ -22,15 +28,29 @@ public record TemplateMarker(Kind kind, String path, int row, int column) {
         UNLESS_CLOSE
     }
 
+    /**
+     * Tells whether this marker opens a block.
+     *
+     * @return {@code true} for an open marker
+     */
     public boolean isOpen() {
         return kind == Kind.EACH_OPEN || kind == Kind.IF_OPEN || kind == Kind.UNLESS_OPEN;
     }
 
+    /**
+     * Tells whether this marker is an {@code each} command.
+     *
+     * @return {@code true} for {@code #each} and {@code /each}
+     */
     public boolean isEach() {
         return kind == Kind.EACH_OPEN || kind == Kind.EACH_CLOSE;
     }
 
-    /** The command word: {@code each}, {@code if} or {@code unless}. An open and a close pair up when it matches. */
+    /**
+     * Returns the command word, which an open and its close marker share.
+     *
+     * @return {@code each}, {@code if} or {@code unless}
+     */
     public String word() {
         return switch (kind) {
             case EACH_OPEN, EACH_CLOSE -> "each";
@@ -39,7 +59,14 @@ public record TemplateMarker(Kind kind, String path, int row, int column) {
         };
     }
 
-    /** Returns a marker when {@code text} is exactly one block command (after trim); otherwise {@code null}. */
+    /**
+     * Reads a cell's text as a block marker.
+     *
+     * @param text   the cell's text
+     * @param row    zero-based row of the cell
+     * @param column zero-based column of the cell
+     * @return the marker, or {@code null} when the trimmed text is not exactly one block command
+     */
     public static TemplateMarker parse(String text, int row, int column) {
         if (text == null) {
             return null;

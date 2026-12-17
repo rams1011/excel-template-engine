@@ -48,9 +48,9 @@ class CsvTemplateTest {
                 new CsvTemplate.Placeholder("COMPANY_CD", null), new CsvTemplate.Text("")), line.fields());
     }
 
-    /** A format may hold the delimiter, as in #,##0.00. */
     @Test
     void aPlaceholderIsOneFieldEvenWithTheDelimiterInside() {
+        // A format may hold the delimiter, as in #,##0.00.
         CsvTemplate template = CsvTemplate.parse("{{totals.WRITTEN_PREMIUM:#,##0.00}},T", ',');
         assertEquals(2, ((CsvTemplate.Line) template.parts().get(0)).fields().size());
     }
