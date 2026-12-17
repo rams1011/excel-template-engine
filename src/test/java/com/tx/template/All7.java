@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,6 +41,9 @@ import java.util.Map;
  * rows 7 to 15 ({@link #listRows(String[]...)}); the headings stay.
  */
 public final class All7 {
+
+    /** The time zone of every test: US Central (CST, CDT in summer). The build runs the tests in it too. */
+    public static final ZoneId CST = ZoneId.of("America/Chicago");
 
     public static final String SHEET = "NewSolutionData";
     /** Rows 1 to 6 are headings; the first list row is row 7, index 6. */

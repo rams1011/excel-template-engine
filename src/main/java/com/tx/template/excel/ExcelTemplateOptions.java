@@ -15,7 +15,7 @@ import java.util.Objects;
  * <pre>{@code
  * ExcelTemplateOptions options = ExcelTemplateOptions.defaults()
  *         .strict(true)
- *         .zone(ZoneId.of("Asia/Kolkata"))
+ *         .zone(ZoneId.of("America/Chicago"))
  *         .dateFormat("dd-mmm-yyyy");
  * }</pre>
  */

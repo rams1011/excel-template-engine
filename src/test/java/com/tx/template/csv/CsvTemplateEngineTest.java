@@ -19,7 +19,6 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
@@ -175,11 +174,11 @@ class CsvTemplateEngineTest {
     void datesUseTheirFormatOrTheTextFormats() {
         data.putAll(Map.of("YTD_END", LocalDate.of(2026, 10, 31), "RUN_TIMESTAMP", LocalDateTime.of(2026, 10, 31, 14, 5),
                 "PREMIUM_MONTH", Timestamp.valueOf("2026-01-02 03:04:05"), "SNAPSHOT", true,
-                "SURCHARGE_MONTH", OffsetDateTime.of(2026, 1, 2, 3, 0, 0, 0, ZoneOffset.UTC)));
-        CsvTemplateOptions options = LF.zone(ZoneId.of("Asia/Kolkata"))
+                "SURCHARGE_MONTH", OffsetDateTime.of(2026, 1, 2, 3, 0, 0, 0, ZoneOffset.ofHours(-6))));
+        CsvTemplateOptions options = LF.zone(All7.CST)
                 .textFormats(DateTimeFormatter.ofPattern("dd/MM/yyyy"), DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"),
                         DateTimeFormatter.ofPattern("HH:mm"));
-        assertEquals("31/10/2026,10/31/2026,2026-10-31 14:05,20260102,true,2026-01-02 08:30\n", fill(
+        assertEquals("31/10/2026,10/31/2026,2026-10-31 14:05,20260102,true,2026-01-02 03:00\n", fill(
                 "{{YTD_END}},{{YTD_END:MM/dd/yyyy}},{{RUN_TIMESTAMP}},{{PREMIUM_MONTH:yyyyMMdd}},{{SNAPSHOT}},{{SURCHARGE_MONTH}}",
                 options));
     }

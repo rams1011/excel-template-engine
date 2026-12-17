@@ -54,6 +54,10 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${maven-surefire-plugin.version}</version>
+                <configuration>
+                    <!-- Tests run in US Central time (CST/CDT), the time zone of the tests' data. -->
+                    <argLine>-Duser.timezone=America/Chicago</argLine>
+                </configuration>
             </plugin>
         </plugins>
     </build>

@@ -265,7 +265,7 @@ Format the placeholder cell in Excel, and the value takes that format:
 | The cell's format | What is written |
 |---|---|
 | Number, Currency, Percentage… | a number; numeric text such as `"1,250.50"` is converted |
-| Date or Time | a date; ISO text such as `"2026-03-01"` or `"2026-03-01T14:30:00+05:30"` is converted |
+| Date or Time | a date; ISO text such as `"2026-03-01"` or `"2026-03-01T14:30:00-06:00"` is converted |
 | Text | text, so codes such as `"007"` keep their zeros |
 | General | numbers and booleans as they are, text as text, dates with a date format added |
 
@@ -367,7 +367,7 @@ Options are immutable, so you can keep one instance and share it:
 ```java
 ExcelTemplateOptions options = ExcelTemplateOptions.defaults()
         .strict(true)
-        .zone(ZoneId.of("Asia/Kolkata"))
+        .zone(ZoneId.of("America/Chicago"))
         .dateFormat("dd-mmm-yyyy")
         .dateTimeFormat("dd-mmm-yyyy hh:mm")
         .timeFormat("hh:mm")

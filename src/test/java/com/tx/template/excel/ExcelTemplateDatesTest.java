@@ -20,7 +20,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -36,15 +35,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ExcelTemplateDatesTest {
 
     private static final LocalDateTime AT = LocalDateTime.of(2026, 3, 1, 14, 30);
-    private static final ExcelTemplateOptions UTC = ExcelTemplateOptions.defaults().zone(ZoneOffset.UTC);
+    private static final ExcelTemplateOptions CST = ExcelTemplateOptions.defaults().zone(All7.CST);
 
     /** The premium month as each kind of Java date a database or API may give. */
     @Test
     void everyDateTypeInAGeneralCellBecomesAFormattedDate() throws Exception {
-        List<Object> months = List.of(AT.toLocalDate(), AT, LocalTime.of(14, 30), AT.toInstant(ZoneOffset.UTC),
-                OffsetDateTime.of(AT.plusHours(5).plusMinutes(30), ZoneOffset.ofHoursMinutes(5, 30)),
-                ZonedDateTime.of(AT, ZoneOffset.UTC).withZoneSameInstant(ZoneId.of("America/New_York")),
-                java.util.Date.from(AT.toInstant(ZoneOffset.UTC)), java.sql.Date.valueOf(AT.toLocalDate()),
+        List<Object> months = List.of(AT.toLocalDate(), AT, LocalTime.of(14, 30), AT.atZone(All7.CST).toInstant(),
+                OffsetDateTime.of(AT, ZoneOffset.ofHours(-6)), ZonedDateTime.of(AT, All7.CST),
+                java.util.Date.from(AT.atZone(All7.CST).toInstant()), java.sql.Date.valueOf(AT.toLocalDate()),
                 java.sql.Timestamp.valueOf(AT), java.sql.Time.valueOf(LocalTime.of(14, 30)));
         List<Map<String, Object>> dwp = new ArrayList<>();
         for (Object month : months) {
@@ -53,7 +51,7 @@ class ExcelTemplateDatesTest {
         Map<String, Object> data = All7.data();
         data.put("dwp", dwp);
 
-        try (Workbook out = All7.render(All7.listRows(new String[] {"{{dwp.PREMIUM_MONTH}}"}), data, UTC)) {
+        try (Workbook out = All7.render(All7.listRows(new String[] {"{{dwp.PREMIUM_MONTH}}"}), data, CST)) {
             Sheet sheet = out.getSheetAt(0);
             double day = DateUtil.getExcelDate(AT.toLocalDate());
             double dateTime = DateUtil.getExcelDate(AT);
@@ -71,19 +69,18 @@ class ExcelTemplateDatesTest {
     }
 
     @Test
-    void instantsFollowTheChosenZoneAndDatabaseTimestampsDoNot() throws Exception {
-        Instant noonUtc = LocalDateTime.of(2026, 3, 1, 12, 0).toInstant(ZoneOffset.UTC);
+    void instantsAreShownInTheChosenZoneAndDatabaseTimestampsAsTheyAre() throws Exception {
+        Instant run = AT.plusHours(1).atZone(All7.CST).toInstant();
         try (Connection db = DriverManager.getConnection("jdbc:h2:mem:all7-dates");
              Statement sql = db.createStatement()) {
             ResultSet dwp = sql.executeQuery("SELECT TIMESTAMP '2026-03-01 14:30:00' AS premium_month");
-            ExcelTemplateOptions kolkata = ExcelTemplateOptions.defaults().zone(ZoneId.of("Asia/Kolkata"));
             Map<String, Object> data = All7.data();
-            data.put("RUN_TIMESTAMP", noonUtc);
+            data.put("RUN_TIMESTAMP", run);
             data.put("dwp", dwp);
             try (Workbook out = All7.render(All7.listRows(new String[] {"{{RUN_TIMESTAMP}}", "{{dwp.PREMIUM_MONTH}}"}),
-                    data, kolkata)) {
+                    data, CST)) {
                 Row row = out.getSheetAt(0).getRow(6);
-                assertEquals(DateUtil.getExcelDate(LocalDateTime.of(2026, 3, 1, 17, 30)),
+                assertEquals(DateUtil.getExcelDate(AT.plusHours(1)),
                         row.getCell(0).getNumericCellValue(), 1e-9);
                 assertEquals(DateUtil.getExcelDate(AT), row.getCell(1).getNumericCellValue(), 1e-9);
             }
@@ -100,13 +97,13 @@ class ExcelTemplateDatesTest {
         CellStyle text = template.createCellStyle();
         text.setDataFormat(template.createDataFormat().getFormat("@"));
         template.getSheetAt(0).getRow(2).getCell(2).setCellStyle(text);
-        try (Workbook out = All7.render(template, data, UTC)) {
+        try (Workbook out = All7.render(template, data, CST)) {
             Sheet sheet = out.getSheetAt(0);
             assertEquals("Run Date: 2026-03-01 14:30:00", sheet.getRow(2).getCell(0).getStringCellValue());
             assertEquals("YTD Through: 2026-03-01", sheet.getRow(3).getCell(0).getStringCellValue());
             assertEquals("2026-03-01 14:30:00", sheet.getRow(2).getCell(2).getStringCellValue(), "a text cell");
         }
-        ExcelTemplateOptions custom = UTC.dateTimeFormat("dd-mmm-yyyy hh:mm").textFormats(
+        ExcelTemplateOptions custom = CST.dateTimeFormat("dd-mmm-yyyy hh:mm").textFormats(
                 DateTimeFormatter.ofPattern("dd/MM/yyyy"), DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"),
                 DateTimeFormatter.ofPattern("HH:mm"));
         try (Workbook out = All7.render(All7.workbook("B3", "{{RUN_TIMESTAMP}}"), data, custom)) {
@@ -128,7 +125,7 @@ class ExcelTemplateDatesTest {
         Map<String, Object> data = All7.data();
         data.putAll(Map.of("YTD_START", "2026-03-01", "RUN_TIMESTAMP", "2026-03-01 14:30", "YTD_END", AT,
                 "YTD_THROUGH", "not a date"));
-        try (Workbook out = All7.render(template, data, UTC)) {
+        try (Workbook out = All7.render(template, data, CST)) {
             Row row = out.getSheetAt(0).getRow(6);
             assertEquals(DateUtil.getExcelDate(AT.toLocalDate()), row.getCell(0).getNumericCellValue(), 1e-9);
             assertEquals(DateUtil.getExcelDate(AT), row.getCell(1).getNumericCellValue(), 1e-9);
@@ -147,7 +144,7 @@ class ExcelTemplateDatesTest {
         }
         Map<String, Object> data = All7.data();
         data.put("dwp", dwp);
-        try (Workbook out = All7.render(template, data, UTC)) {
+        try (Workbook out = All7.render(template, data, CST)) {
             assertEquals(stylesBefore + 1, out.getNumCellStyles());
             assertEquals(DateUtil.getExcelDate(AT.toLocalDate().plusDays(199)),
                     out.getSheetAt(0).getRow(All7.FIRST_LIST_ROW + 199).getCell(0).getNumericCellValue(), 1e-9);
@@ -160,7 +157,7 @@ class ExcelTemplateDatesTest {
         data.put("YTD_START", LocalDate.of(1850, 6, 1));
         data.put("YTD_END", AT.toLocalDate());
         try (Workbook out = All7.render(All7.listRows(new String[] {"{{YTD_START}}", "{{YTD_END}}", "={{YTD_END}}+30"}),
-                data, UTC)) {
+                data, CST)) {
             Row row = out.getSheetAt(0).getRow(6);
             assertEquals("1850-06-01", row.getCell(0).getStringCellValue());
             assertEquals(CellType.FORMULA, row.getCell(2).getCellType());
@@ -171,7 +168,7 @@ class ExcelTemplateDatesTest {
                 : mac.getCTWorkbook().addNewWorkbookPr();
         settings.setDate1904(true);
         assertTrue(mac.isDate1904());
-        try (Workbook out = All7.render(mac, data, UTC)) {
+        try (Workbook out = All7.render(mac, data, CST)) {
             assertEquals(DateUtil.getExcelDate(AT.toLocalDate(), true),
                     out.getSheetAt(0).getRow(6).getCell(0).getNumericCellValue(), 1e-9);
             assertTrue(DateUtil.getExcelDate(AT.toLocalDate(), true) < DateUtil.getExcelDate(AT.toLocalDate()));

@@ -148,7 +148,7 @@ public final class TemplateDates {
 
     /**
      * Reads ISO text ({@code 2026-03-01}, {@code 2026-03-01T14:30}, {@code 2026-03-01 14:30:00},
-     * {@code 2026-03-01T14:30:00+05:30}, {@code 14:30}) as a date value, for a date-formatted cell;
+     * {@code 2026-03-01T14:30:00-06:00}, {@code 14:30}) as a date value, for a date-formatted cell;
      * {@code null} if the text is not one.
      */
     public static Object parse(String text) {
