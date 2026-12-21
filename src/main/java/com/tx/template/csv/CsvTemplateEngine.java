@@ -213,7 +213,7 @@ public final class CsvTemplateEngine {
         private void line(CsvTemplate.Line line, TemplateData scope, String row) throws IOException {
             data.at("line " + line.number());
             String list = null;
-            for (CsvTemplate.Field field : line.fields()) {
+            for (CsvTemplate.Field field : line.fields().stream().flatMap(field -> pieces(field).stream()).toList()) {
                 if (field instanceof CsvTemplate.Placeholder placeholder) {
                     String key = scope.tableKey(placeholder.path());
                     if (key != null && list != null && !key.equalsIgnoreCase(list)) {
@@ -243,30 +243,70 @@ public final class CsvTemplateEngine {
                 }
                 CsvTemplate.Field field = line.fields().get(i);
                 if (field instanceof CsvTemplate.Text fixed) {
-                    if (!encoder.canEncode(fixed.text())) {
-                        throw new TemplateException("line " + line.number() + ": the template has characters that "
-                                + options.charset().name() + " can't hold");
-                    }
-                    text.append(fixed.text());
+                    text.append(text(line, fixed));
                 } else if (field instanceof CsvTemplate.Placeholder placeholder) {
                     Object value = scope.get(placeholder.path());
-                    String where = "line " + line.number() + ", " + placeholder + row;
-                    String valueText;
-                    try {
-                        valueText = CsvValues.text(value, placeholder.format(), data.dates());
-                    } catch (IllegalArgumentException invalid) {
-                        throw new TemplateException(where + ": " + invalid.getMessage());
-                    }
-                    if (!encoder.canEncode(valueText)) {
-                        throw new TemplateException(where + ": the value has characters that " + options.charset().name()
-                                + " can't hold");
-                    }
-                    text.append(CsvValues.field(valueText, delimiter, options.protectFormulas() && CsvValues.isText(value)));
+                    text.append(CsvValues.field(text(line, placeholder, value, row), delimiter,
+                            options.protectFormulas() && CsvValues.isText(value)));
+                } else if (field instanceof CsvTemplate.Mixed mixed) {
+                    text.append(mixed(line, mixed, scope, row));
                 }
             }
             out.write(text.toString());
             out.write(options.lineSeparator());
             lines++;
+        }
+
+        /** Returns a field of text and values as written in the file. */
+        private String mixed(CsvTemplate.Line line, CsvTemplate.Mixed field, TemplateData scope, String row) {
+            StringBuilder content = new StringBuilder();
+            boolean startsWithValue = false;
+            boolean hasTextValue = false;
+            for (CsvTemplate.Field piece : field.pieces()) {
+                boolean first = content.isEmpty();
+                if (piece instanceof CsvTemplate.Text fixed) {
+                    content.append(text(line, fixed));
+                } else if (piece instanceof CsvTemplate.Placeholder placeholder) {
+                    Object value = scope.get(placeholder.path());
+                    content.append(text(line, placeholder, value, row));
+                    startsWithValue |= first && !content.isEmpty();
+                    hasTextValue |= CsvValues.isText(value);
+                }
+            }
+            // A formula that the template itself starts is meant; one that the data starts is not.
+            String written = CsvValues.field(content.toString(), options.delimiter(),
+                    options.protectFormulas() && startsWithValue && hasTextValue);
+            return field.quoted() && !written.startsWith("\"") ? '"' + written + '"' : written;
+        }
+
+        /** Returns the template's own text, checked against the character set. */
+        private String text(CsvTemplate.Line line, CsvTemplate.Text fixed) {
+            if (!encoder.canEncode(fixed.text())) {
+                throw new TemplateException("line " + line.number() + ": the template has characters that "
+                        + options.charset().name() + " can't hold");
+            }
+            return fixed.text();
+        }
+
+        /** Returns a value's text, checked against the character set. */
+        private String text(CsvTemplate.Line line, CsvTemplate.Placeholder placeholder, Object value, String row) {
+            String where = "line " + line.number() + ", " + placeholder + row;
+            String text;
+            try {
+                text = CsvValues.text(value, placeholder.format(), data.dates());
+            } catch (IllegalArgumentException invalid) {
+                throw new TemplateException(where + ": " + invalid.getMessage());
+            }
+            if (!encoder.canEncode(text)) {
+                throw new TemplateException(where + ": the value has characters that " + options.charset().name()
+                        + " can't hold");
+            }
+            return text;
+        }
+
+        /** Returns a field's texts and placeholders; the field itself when it is only one. */
+        private static List<CsvTemplate.Field> pieces(CsvTemplate.Field field) {
+            return field instanceof CsvTemplate.Mixed mixed ? mixed.pieces() : List.of(field);
         }
     }
 }

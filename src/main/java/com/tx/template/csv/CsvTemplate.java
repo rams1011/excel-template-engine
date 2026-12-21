@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 
 /**
  * A parsed CSV template: the file as it should look, with placeholders such as {@code {{name}}} or
- * {@code {{name:0.00}}} as whole fields. A line that uses a list's fields is written once per item, and
+ * {@code {{name:0.00}}}, alone in a field or with text around them. A line that uses a list's fields is written once per item, and
  * {@code #each}, {@code #if} and {@code #unless} blocks, each marker on a line of its own, repeat or show lines.
  */
 public final class CsvTemplate {
@@ -77,7 +77,7 @@ public final class CsvTemplate {
     }
 
     /** A field of a line. */
-    public sealed interface Field permits Text, Placeholder {
+    public sealed interface Field permits Text, Placeholder, Mixed {
     }
 
     /**
@@ -99,6 +99,20 @@ public final class CsvTemplate {
         @Override
         public String toString() {
             return "{{" + path + (format == null ? "" : ":" + format) + "}}";
+        }
+    }
+
+    /**
+     * Text with placeholders in it, such as {@code Run Date: {{RUN_TIMESTAMP}}}.
+     *
+     * @param pieces the texts, without the quotes around the field, and the placeholders, in the order written
+     * @param quoted whether the field is in quotes in the template, and so in the file
+     */
+    public record Mixed(List<Field> pieces, boolean quoted) implements Field {
+
+        /** Copies the pieces. */
+        public Mixed {
+            pieces = List.copyOf(pieces);
         }
     }
 
@@ -308,18 +322,38 @@ public final class CsvTemplate {
             return -1;
         }
 
-        /** Reads one field as fixed text or a placeholder, recording mistakes. */
+        /** Reads one field as fixed text, a placeholder or both, recording mistakes. */
         private Field field(int number, String text) {
             if (!text.contains("{{") && !text.contains("}}")) {
                 return new Text(text);
             }
-            Matcher whole = PLACEHOLDER.matcher(text);
-            if (!whole.matches()) {
-                problems.add("line " + number + ": '" + text + "': a placeholder must be the whole field, without other"
-                        + " text or quotes around it; values are quoted when they need it");
-                return new Text(text);
+            boolean quoted = text.startsWith("\"");
+            String content = quoted ? text.substring(1, text.length() - 1).replace("\"\"", "\"") : text;
+            List<Field> pieces = new ArrayList<>();
+            Matcher matcher = PLACEHOLDER.matcher(content);
+            int end = 0;
+            while (matcher.find()) {
+                addText(number, text, content.substring(end, matcher.start()), pieces);
+                pieces.add(placeholder(number, matcher.group(), matcher.group(1)));
+                end = matcher.end();
             }
-            String inside = whole.group(1);
+            addText(number, text, content.substring(end), pieces);
+            return pieces.size() == 1 && !quoted ? pieces.get(0) : new Mixed(pieces, quoted);
+        }
+
+        /** Adds the text between placeholders, which must not hold what is left of a broken one. */
+        private void addText(int number, String field, String text, List<Field> pieces) {
+            if (text.contains("{{") || text.contains("}}")) {
+                problems.add("line " + number + ": '" + field + "' has a {{ or }} that is not part of a placeholder; write"
+                        + " {{name}}, {{list.field}} or {{name:format}}");
+            }
+            if (!text.isEmpty()) {
+                pieces.add(new Text(text));
+            }
+        }
+
+        /** Reads a placeholder, recording mistakes. */
+        private Field placeholder(int number, String text, String inside) {
             int colon = inside.indexOf(':');
             String path = (colon < 0 ? inside : inside.substring(0, colon)).strip();
             String format = colon < 0 ? null : inside.substring(colon + 1);
