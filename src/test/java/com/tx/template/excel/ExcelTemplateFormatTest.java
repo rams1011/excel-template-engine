@@ -35,7 +35,7 @@ class ExcelTemplateFormatTest {
     void formatsApplyInTextHeadersFootersAndQuotedFormulaText() throws Exception {
         XSSFWorkbook template = All7.workbook(
                 "A3", "Through {{YTD_END:dd MMM yyyy}} (default {{YTD_END}})",
-                "A4", "Premium: {{TOTAL:#,##0.00}}",
+                "A4", "Premium: {{TOTAL:$#,##0.00}}",
                 "F4", "=\"As of \" & \"{{YTD_END:dd/MM/yyyy}}\"");
         template.getSheetAt(0).getFooter().setCenter("Report for {{YTD_END:MMMM yyyy}} - &P");
         Map<String, Object> data = All7.data();
@@ -45,7 +45,7 @@ class ExcelTemplateFormatTest {
             Sheet sheet = out.getSheetAt(0);
             assertEquals("Through " + DateTimeFormatter.ofPattern("dd MMM yyyy").format(All7.YTD_END) + " (default 10/31/2026)",
                     sheet.getRow(2).getCell(0).getStringCellValue());
-            assertEquals("Premium: 1,234,567.50", sheet.getRow(3).getCell(0).getStringCellValue());
+            assertEquals("Premium: $1,234,567.50", sheet.getRow(3).getCell(0).getStringCellValue());
             assertEquals("\"As of \" & \"31/10/2026\"", sheet.getRow(3).getCell(5).getCellFormula());
             String footer = ((XSSFSheet) sheet).getCTWorksheet().getHeaderFooter().getOddFooter();
             assertTrue(footer.contains("Report for " + DateTimeFormatter.ofPattern("MMMM yyyy").format(All7.YTD_END) + " - &P"),

@@ -292,7 +292,7 @@ A date inside text (`YTD through {{YTD_END}}`) or in a Text cell is written as `
 | footer `Report for {{YTD_END:MMMM yyyy}}` | `Report for October 2026` |
 | formula `="As of " & "{{YTD_END:dd/MM/yyyy}}"` | `As of 31/10/2026` |
 
-- **Numbers** take `0`, `0.00`, `#,##0.00` or `0.###`, rounded half up. **Dates** take a Java pattern such as `dd/MM/yyyy` or `MMM yyyy`; month and day names are in the JVM's language. A date's own format wins over `textFormats`.
+- **Numbers** take `0`, `0.00`, `#,##0.00` or `0.###`, rounded half up, with an optional `$` in front: `$#,##0.00` gives `$1,250.50`, and `-$1,250.50` for a negative amount. **Dates** take a Java pattern such as `dd/MM/yyyy` or `MMM yyyy`; month and day names are in the JVM's language. A date's own format wins over `textFormats`.
 - **The result is always text**, also alone in a cell, so it can't be summed and sorts as text. For a real number or date, leave the format out and format the cell in Excel.
 - In a formula a formatted placeholder must be **inside quotes**: outside them, `=SUM({{AMOUNT:0.00}}, 1)` would add text, so the template is refused.
 - `null` and lists stay empty. A format on any other value fails the render with its cell: `Data!B5, {{NAME:0.00}}: a format is only for numbers and dates`. So does a date format with hours on a date without a time.
@@ -481,19 +481,20 @@ The data is the same as for Excel ([section 4](#4-supply-the-data)), and so are 
 | In the template | Gives |
 |---|---|
 | `{{name}}` | the value; `null` gives an empty field |
-| `{{name:0.00}}`, `{{name:#,##0.00}}` | a number in that format, rounded half up |
+| `{{name:0.00}}`, `{{name:#,##0.00}}`, `{{name:$#,##0.00}}` | a number in that format, rounded half up |
 | `{{name:yyyyMMdd}}`, `{{name:MM/dd/yyyy}}` | a date in that Java format |
 | a line with `{{list.field}}` | the line once per item, and no line for an empty list |
 | `{{#each list}}` ... `{{/each}}` on lines of their own | the lines between once per item; inside, `{{field}}` is the item's |
 | `{{#if x}}`, `{{#unless x}}` ... `{{/if}}`, `{{/unless}}` | the lines between when `x` is (not) true or empty |
+| `Run Date: {{name:MM/dd/yyyy}}` | text and values in one field |
 | any other text | as it is, quotes included |
 
 **What differs from Excel:**
 
-- **A placeholder must be a whole field**, without other text or quotes around it. Values are quoted when they hold the delimiter, a quote or a line break, so they never break the file.
+- **A field with a placeholder is quoted when it needs it:** when its result holds the delimiter, a quote or a line break, so values never break the file. If your own text holds the delimiter, put quotes around the whole field: `"Through {{YTD_END:MM/dd/yyyy}}, in USD"`. Quotes that you write around a field are kept.
 - **Formats go in the placeholder**, as there are no cells to format. Without one, numbers are written in full (never `1.2E7`) and dates with the [text formats](#options).
 - **An empty list writes no line**, where Excel keeps a blank row.
-- **Text starting with `=`, `+`, `-` or `@` gets a `'` first**, so that a spreadsheet shows it rather than running it as a formula. Numbers are never changed. Turn this off with `protectFormulas(false)`.
+- **Text starting with `=`, `+`, `-` or `@` gets a `'` first**, so that a spreadsheet shows it rather than running it as a formula. Numbers are never changed, and neither is a field whose own template text starts with one of these, such as `="{{COMPANY_CD}}"`. Turn this off with `protectFormulas(false)`.
 - **Mistakes in the template are found before anything is written**, all at once, with their lines: `TemplateSyntaxException.problems()`. To check a template without data, use `CsvTemplate.parse(text, ',').problems()`; `uses()` lists every name it uses, to compare with the data you will give.
 
 **Options**

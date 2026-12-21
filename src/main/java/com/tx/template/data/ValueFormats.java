@@ -15,8 +15,8 @@ import java.util.regex.Pattern;
  */
 public final class ValueFormats {
 
-    /** Number formats such as {@code 0}, {@code 0.00}, {@code #,##0.00} and {@code 0.###}. */
-    private static final Pattern NUMBER_FORMAT = Pattern.compile("[#,]*0+(\\.0*#*)?");
+    /** Number formats such as {@code 0}, {@code 0.00}, {@code #,##0.00}, {@code 0.###} and {@code $#,##0.00}. */
+    private static final Pattern NUMBER_FORMAT = Pattern.compile("\\$?[#,]*0+(\\.0*#*)?");
     /** A sample date and time to try a format on. */
     private static final LocalDateTime EXAMPLE = LocalDateTime.of(2026, 1, 2, 3, 4, 5);
     private static final String NOT_A_FORMAT = "a format is only for numbers and dates";

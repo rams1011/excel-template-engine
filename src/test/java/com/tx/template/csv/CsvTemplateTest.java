@@ -49,6 +49,19 @@ class CsvTemplateTest {
     }
 
     @Test
+    void aFieldMayMixTextAndPlaceholders() {
+        CsvTemplate template = CsvTemplate.parse("Total: {{totals.WRITTEN_PREMIUM:#,##0.00}} USD,\"Say \"\"{{A}}\"\", {{B}}\"", ',');
+        assertEquals(List.of(), template.problems());
+        assertEquals(List.of(
+                new CsvTemplate.Mixed(List.of(new CsvTemplate.Text("Total: "),
+                        new CsvTemplate.Placeholder("totals.WRITTEN_PREMIUM", "#,##0.00"), new CsvTemplate.Text(" USD")), false),
+                new CsvTemplate.Mixed(List.of(new CsvTemplate.Text("Say \""), new CsvTemplate.Placeholder("A", null),
+                        new CsvTemplate.Text("\", "), new CsvTemplate.Placeholder("B", null)), true)),
+                ((CsvTemplate.Line) template.parts().get(0)).fields());
+        assertEquals(List.of("totals.WRITTEN_PREMIUM", "A", "B"), template.uses().stream().map(Use::path).toList());
+    }
+
+    @Test
     void aPlaceholderIsOneFieldEvenWithTheDelimiterInside() {
         // A format may hold the delimiter, as in #,##0.00.
         CsvTemplate template = CsvTemplate.parse("{{totals.WRITTEN_PREMIUM:#,##0.00}},T", ',');
@@ -87,13 +100,14 @@ class CsvTemplateTest {
             "'{{#if}}\n{{/if}}'                      | line 1: {{#if}} needs a name such as dwp, dwp.surcharge or @root.dwp",
             "'{{#each 1dwp}}\n{{/each}}'             | line 1: {{#each 1dwp}} needs a name such as dwp, dwp.surcharge or @root.dwp",
             "'D,{{#each dwp}}'                       | line 1: a block marker such as {{#each list}} or {{/each}} must be on a line of its own",
-            "'D,x{{COMPANY_CD}}'                     | line 1: 'x{{COMPANY_CD}}': a placeholder must be the whole field, without other text or quotes around it; values are quoted when they need it",
-            "'D,\"{{COMPANY_CD}}\"'                  | line 1: '\"{{COMPANY_CD}}\"': a placeholder must be the whole field, without other text or quotes around it; values are quoted when they need it",
+            "'D,x{{COMPANY_CD'                        | line 1: 'x{{COMPANY_CD' has a {{ or }} that is not part of a placeholder; write {{name}}, {{list.field}} or {{name:format}}",
+            "'D,Year {{1YEAR}}'                       | line 1: '{{1YEAR}}' is not a placeholder; write {{name}}, {{list.field}} or {{name:format}}",
             "'D,{{1COMPANY}}'                        | line 1: '{{1COMPANY}}' is not a placeholder; write {{name}}, {{list.field}} or {{name:format}}",
             "'D,{{YTD_END:}}'                        | line 1: '{{YTD_END:}}' is not a placeholder; write {{name}}, {{list.field}} or {{name:format}}",
             "'D,\"Late filing'                       | line 1: a quote is not closed; a field can't go over several lines",
             "'\"D\"WP,01'                            | line 1: text after a closing quote; write \"\" for a quote inside quotes",
             "'{{totals.WRITTEN_PREMIUM:qqqqqqq}}'    | line 1: {{totals.WRITTEN_PREMIUM:qqqqqqq}}: 'qqqqqqq' is neither a number format such as 0.00 nor a date format such as yyyy-MM-dd",
+            "'{{totals.WRITTEN_PREMIUM:0.00$}}'       | line 1: {{totals.WRITTEN_PREMIUM:0.00$}}: '0.00$' is neither a number format such as 0.00 nor a date format such as yyyy-MM-dd",
             "''                                      | the template is empty"})
     void eachMistakeIsNamedWithItsLine(String template, String problem) {
         assertEquals(List.of(problem), problems(template));

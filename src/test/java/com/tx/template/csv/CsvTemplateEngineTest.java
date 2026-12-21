@@ -79,6 +79,51 @@ class CsvTemplateEngineTest {
     }
 
     @Test
+    void textMayStandAroundPlaceholders() {
+        data.put("NOTHING", null);
+        assertEquals("""
+                Through: 10/31/2026,2026-2026
+                "Total: 230,000.50 USD","Year 2026",Note:\s
+                Company 01,D
+                Company 02,D
+                """, fill("""
+                Through: {{YTD_END:MM/dd/yyyy}},{{REPORT_YEAR}}-{{REPORT_YEAR}}
+                Total: {{totals.WRITTEN_PREMIUM:#,##0.00}} USD,"Year {{REPORT_YEAR}}",Note: {{NOTHING}}
+                Company {{dwp.COMPANY_CD}},D
+                """, LF));
+    }
+
+    @Test
+    void aNumberFormatMayStartWithADollarSign() {
+        data.put("PREMIUM", new BigDecimal("276528"));
+        data.put("LOSS", new BigDecimal("-1500.255"));
+        data.put("NOTHING", null);
+        assertEquals("$276528.00,\"$276,528.00\",\"-$1,500.26\",,Total: $276528\n",
+                fill("{{PREMIUM:$#0.00}},{{PREMIUM:$#,##0.00}},{{LOSS:$#,##0.00}},{{NOTHING:$0.00}},Total: {{PREMIUM:$0}}", LF));
+    }
+
+    @Test
+    void quotesAroundAFieldStay() {
+        data.put("CODE", "01");
+        data.put("NAME", "Smith, \"Al\"");
+        assertEquals("""
+                "01","Smith, ""Al""\","To Smith, ""Al""\"
+                """, fill("""
+                "{{CODE}}","{{NAME}}",To {{NAME}}
+                """, LF));
+    }
+
+    @Test
+    void aValueCantStartAFormulaInAFieldWithText() {
+        data.put("EVIL", "=1+1");
+        data.put("LOSS", -5);
+        data.put("NOTHING", null);
+        assertEquals("'=1+1 x,'=1+1,'-5=1+1,-5 USD,Note =1+1,\"=\"\"=1+1\"\"\"\n",
+                fill("{{EVIL}} x,{{NOTHING}}{{EVIL}},{{LOSS}}{{EVIL}},{{LOSS}} USD,Note {{EVIL}},=\"{{EVIL}}\"", LF));
+        assertEquals("=1+1 x\n", fill("{{EVIL}} x", LF.protectFormulas(false)));
+    }
+
+    @Test
     void insideABlockTheListsNameMayBeWritten() {
         // As in Excel templates, {{list.field}} also reads the item inside its own block.
         assertEquals("01\n02\n", fill("{{#each dwp}}\n{{dwp.COMPANY_CD}}\n{{/each}}", LF));
@@ -243,9 +288,9 @@ class CsvTemplateEngineTest {
     @Test
     void aBrokenTemplateFailsBeforeAnythingIsWritten() {
         TemplateSyntaxException failure = assertThrows(TemplateSyntaxException.class,
-                () -> fill("{{#each dwp}}\nD,x{{COMPANY_CD}}", LF));
-        assertEquals(List.of("line 2: 'x{{COMPANY_CD}}': a placeholder must be the whole field, without other text or quotes"
-                + " around it; values are quoted when they need it", "line 1: {{#each dwp}} has no {{/each}}"), failure.problems());
+                () -> fill("{{#each dwp}}\nD,x{{COMPANY_CD", LF));
+        assertEquals(List.of("line 2: 'x{{COMPANY_CD' has a {{ or }} that is not part of a placeholder; write {{name}},"
+                + " {{list.field}} or {{name:format}}", "line 1: {{#each dwp}} has no {{/each}}"), failure.problems());
     }
 
     @Test
