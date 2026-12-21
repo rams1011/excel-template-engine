@@ -3,7 +3,9 @@ package com.tx.template.excel;
 import com.tx.template.excel.block.TemplateBlockExpander;
 import com.tx.template.data.TemplateData;
 import com.tx.template.exception.TemplateException;
+import com.tx.template.exception.TemplateSyntaxException;
 import com.tx.template.io.AtomicFiles;
+import com.tx.template.excel.poi.PlaceholderFormats;
 import com.tx.template.excel.poi.PlaceholderRenderer;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.Cell;
@@ -23,6 +25,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * Fills an .xlsx template with data from a map, a record or a JavaBean. Placeholders such as {@code {{key}}} are
@@ -152,6 +155,10 @@ public final class ExcelTemplateEngine {
         TemplateData context = new TemplateData(data, strict,
                 options == null ? ExcelTemplateOptions.defaults().dates() : options.dates());
         try (Workbook workbook = WorkbookFactory.create(template)) {
+            List<String> problems = PlaceholderFormats.problems(workbook);
+            if (!problems.isEmpty()) {
+                throw new TemplateSyntaxException(problems);
+            }
             context.dates().use1904(workbook instanceof Date1904Support dated && dated.isDate1904());
             int rows = 0;
             for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
@@ -166,6 +173,25 @@ public final class ExcelTemplateEngine {
             return new Summary(workbook.getNumberOfSheets(), rows);
         } catch (IOException exception) {
             throw new TemplateException("Failed to render Excel template", exception);
+        }
+    }
+
+    /**
+     * Checks a template's placeholder formats, such as {@code {{DUE:dd/MM/yyyy}}}, without filling it. Rendering
+     * checks them too, before anything is filled; this finds the mistakes before the data is read.
+     *
+     * @param template the template; read but not closed
+     * @return each mistake with its place, such as {@code Data!B5: ...}; empty when there are none
+     * @throws TemplateException if the template cannot be read
+     */
+    public static List<String> formatProblems(InputStream template) {
+        if (template == null) {
+            throw new TemplateException("Excel template stream is required");
+        }
+        try (Workbook workbook = WorkbookFactory.create(template)) {
+            return PlaceholderFormats.problems(workbook);
+        } catch (IOException | RuntimeException unreadable) {
+            throw new TemplateException("Failed to read Excel template: " + unreadable.getMessage(), unreadable);
         }
     }
 

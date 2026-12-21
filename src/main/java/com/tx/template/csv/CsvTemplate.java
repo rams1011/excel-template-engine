@@ -1,5 +1,7 @@
 package com.tx.template.csv;
 
+import com.tx.template.data.ValueFormats;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -327,9 +329,8 @@ public final class CsvTemplate {
                 return new Text(text);
             }
             Placeholder placeholder = new Placeholder(path, format);
-            if (format != null && !CsvValues.isNumberFormat(format) && !CsvValues.isDateFormat(format, false)) {
-                problems.add("line " + number + ": " + placeholder + ": '" + format + "' is neither a number format such"
-                        + " as 0.00 nor a date format such as yyyy-MM-dd");
+            if (format != null && !ValueFormats.isFormat(format)) {
+                problems.add("line " + number + ": " + placeholder + ": " + ValueFormats.notAFormat(format));
             }
             uses.add(new Use(number, null, path, format, eachPaths()));
             return placeholder;

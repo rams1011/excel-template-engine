@@ -282,6 +282,22 @@ Format the placeholder cell in Excel, and the value takes that format:
 
 A date inside text (`YTD through {{YTD_END}}`) or in a Text cell is written as `2026-03-01`, `2026-03-01 14:30:00` or `14:30:00`. Change this with [`textFormats`](#options). Dates before Excel's first date (1900, or 1904 in workbooks using that date system) are written as text.
 
+**A placeholder's own format.** Add a format after a colon to write one number or date as text in that format:
+
+| Template | Written |
+|---|---|
+| `YTD through {{YTD_END:dd MMM yyyy}}` | `YTD through 31 Oct 2026` |
+| `Premium: {{totals.WRITTEN_PREMIUM:#,##0.00}}` | `Premium: 1,250.50` |
+| `{{RUN_TIMESTAMP:dd/MM/yyyy HH:mm}}` alone in a cell | the text `01/11/2026 02:03` |
+| footer `Report for {{YTD_END:MMMM yyyy}}` | `Report for October 2026` |
+| formula `="As of " & "{{YTD_END:dd/MM/yyyy}}"` | `As of 31/10/2026` |
+
+- **Numbers** take `0`, `0.00`, `#,##0.00` or `0.###`, rounded half up. **Dates** take a Java pattern such as `dd/MM/yyyy` or `MMM yyyy`; month and day names are in the JVM's language. A date's own format wins over `textFormats`.
+- **The result is always text**, also alone in a cell, so it can't be summed and sorts as text. For a real number or date, leave the format out and format the cell in Excel.
+- In a formula a formatted placeholder must be **inside quotes**: outside them, `=SUM({{AMOUNT:0.00}}, 1)` would add text, so the template is refused.
+- `null` and lists stay empty. A format on any other value fails the render with its cell: `Data!B5, {{NAME:0.00}}: a format is only for numbers and dates`. So does a date format with hours on a date without a time.
+- Formats are checked before anything is filled; a misspelt one, such as `{{YTD_END:yyyy-ll}}`, is a `TemplateSyntaxException` with its cell. [`formatProblems`](#test-your-template) finds them without data.
+
 ### 3.7 Print header and footer
 
 In Excel, go to **Page Layout → Page Setup → Header/Footer** and type placeholders in the left, center or right section, for example `QuickSolver-All7 {{YTD_THROUGH}}` or `Run {{RUN_TIMESTAMP}}`. Excel's own codes, such as `&P` for the page number, keep working, and an `&` in your data (`AT&T`) prints correctly.
@@ -424,6 +440,13 @@ void all7TemplateMatchesItsData() throws Exception {
 ```
 
 `cellText` returns a cell as displayed, or the formula itself for a formula cell. To check a formula's result, use POI's `FormulaEvaluator`.
+
+To check a template's [placeholder formats](#36-formats-numbers-and-dates) before you have the data, for example when it is deployed:
+
+```java
+List<String> problems = ExcelTemplateEngine.formatProblems(Files.newInputStream(template));
+// [NewSolutionData!A3: {{YTD_END:yyyy-ll}}: 'yyyy-ll' is neither a number format such as 0.00 nor a date format such as yyyy-MM-dd]
+```
 
 ## 7. CSV templates
 
@@ -586,7 +609,7 @@ Table field names come from the headings: *Standard Premium* becomes `{{dwp.stan
 | `{{#if x}}` … `{{/if}}` | shows the rows when `x` is true or not empty | alone in a cell, on its own row |
 | `{{#unless x}}` … `{{/unless}}` | shows the rows when `x` is false, empty or missing | alone in a cell, on its own row |
 | `{{@root.name}}` | reads the top-level data from inside a list | anywhere a name is allowed |
-| `{{name:format}}` | a number or date in that format | CSV templates only |
+| `{{name:format}}` | a number or date as text in that format | anywhere `{{name}}` is; in formulas only inside quotes |
 
 In a [CSV template](#7-csv-templates), read "line" for "row" and "on its own line" for "alone in a cell".
 
@@ -603,7 +626,7 @@ Only file names, counts, settings and times are logged, never a value from the d
 
 ## Troubleshooting
 
-Template errors are thrown as `TemplateException` (unchecked), with the cell or line where there is one. Mistakes in the template itself, whatever the data, are a `TemplateSyntaxException`: unclosed or overlapping blocks, and in CSV templates every mistake its `problems()` lists.
+Template errors are thrown as `TemplateException` (unchecked), with the cell or line where there is one. Mistakes in the template itself, whatever the data, are a `TemplateSyntaxException`: unclosed or overlapping blocks, placeholder formats, and in CSV templates every mistake its `problems()` lists.
 
 | What you see | Cause and fix |
 |---|---|
@@ -614,6 +637,9 @@ Template errors are thrown as `TemplateException` (unchecked), with the cell or 
 | `Unbalanced {{#if}} at A5 closed by {{/each}} at A9` | Blocks overlap. Close the inner block first. |
 | Excel won't accept a formula containing `{{…}}` | The placeholder is outside quotes. Put the value in its own cell and [refer to that cell](#35-formulas). |
 | `Formula in NewSolutionData!D8 is not valid once its placeholders are filled` | A placeholder stands for a range or function name. It can only be a [value](#35-formulas). |
+| `{{AMOUNT:0.00}} has a format but is outside quotes in a formula` | A format makes text, which a calculation can't use. Put the placeholder inside quotes, or leave the format out. |
+| `'yyyy-ll' is neither a number format such as 0.00 nor a date format such as yyyy-MM-dd` | The format is misspelt. Numbers take `0.00`-style formats, dates Java patterns such as `dd/MM/yyyy`. |
+| `a format is only for numbers and dates` | The placeholder's value is text or a boolean. Leave the format out, or give it a number or a date. |
 | `Template data must be a Map, a record or a JavaBean` | You passed a list or a plain value. Wrap it: `Map.of("dwp", list)`. |
 | A total is too small | Its range doesn't include the template's table row. For a table in row 5, use `SUM(D5:D5)`. |
 | Formula results are empty in another program | It doesn't calculate formulas. Open and save the file in Excel first. |
@@ -633,17 +659,18 @@ Template errors are thrown as `TemplateException` (unchecked), with the cell or 
 
 | Class | Package | Use |
 |---|---|---|
-| `ExcelTemplateEngine` | `com.tx.template.excel` | `render(...)` fills a template; `cellText(...)` helps in tests |
+| `ExcelTemplateEngine` | `com.tx.template.excel` | `render(...)` fills a template; `formatProblems(...)` checks its formats; `cellText(...)` helps in tests |
 | `ExcelTemplateOptions` | `com.tx.template.excel` | settings for a render |
 | `ExcelTemplateFactory`, `ExcelTemplateLayout` | `com.tx.template.excel.factory` | create a template, or read data, from a filled sample |
 | `CsvTemplateEngine` | `com.tx.template.csv` | `render(...)` fills a CSV template |
 | `CsvTemplateOptions` | `com.tx.template.csv` | delimiter, charset and the other settings for a render |
 | `CsvTemplate` | `com.tx.template.csv` | reads a CSV template: its mistakes and the names it uses |
-| `CsvValues` | `com.tx.template.csv` | how values become field text, and the format checks |
+| `CsvValues` | `com.tx.template.csv` | how values become field text |
+| `ValueFormats` | `com.tx.template.data` | the number and date formats of `{{name:format}}`, and their checks |
 | `TemplateException` | `com.tx.template.exception` | template and file errors |
 | `TemplateSyntaxException` | `com.tx.template.exception` | mistakes in the template itself, each with its place |
 | `MissingTemplateDataException` | `com.tx.template.exception` | strict mode: the missing names and their cells or lines |
 
-The other packages (`excel.block`, `excel.poi`, `data`, `io`) are internal and may change.
+The other packages (`excel.block`, `excel.poi`, `io`) and the rest of `data` are internal and may change.
 
 **Working on the engine itself:** run `mvn test`. Classes log with Lombok's `@Slf4j` (`lombok.config` names the field `log`); Lombok runs only while compiling and isn't a dependency of the jar. The compiler checks Javadoc (`-Xdoclint:all,-missing`), so a broken `{@link}` or a wrong `@param` name fails the build. The tests in `src/test/java` are grouped by topic and show further examples of each feature. They all use one report, the report engine's QuickSolver All7 YTD demo: its Excel and CSV templates (copies in `src/test/resources/templates`) and its data (`All7`). A test that needs a feature the report lacks changes cells of the template copy at run time. A file the tests have just written can be held for a moment by Windows (a virus scanner, the search indexer); `RetryingTempDirDeletion`, set in `src/test/resources/junit-platform.properties`, waits for it rather than failing the test.
