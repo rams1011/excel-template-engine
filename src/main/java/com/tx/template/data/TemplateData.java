@@ -42,6 +42,8 @@ public final class TemplateData {
     private final MissingKeys missing;
     /** How dates are written in this render; root scope only. */
     private final TemplateDates dates;
+    /** The place in the template being filled, for messages; root scope only. */
+    private final Place place;
 
     /**
      * Creates lenient data from a map, with the default date settings.
@@ -88,6 +90,7 @@ public final class TemplateData {
         this.listPath = new String[0];
         this.item = null;
         this.missing = strict ? new MissingKeys() : null;
+        this.place = new Place();
     }
 
     /** Creates the scope of one list item. */
@@ -100,6 +103,7 @@ public final class TemplateData {
         this.listPath = listPath.split("\\.");
         this.item = item;
         this.missing = null;
+        this.place = null;
     }
 
     /**
@@ -116,7 +120,7 @@ public final class TemplateData {
         Object value = resolve(path.split("\\."));
         if (value == MISSING) {
             if (root.missing != null) {
-                root.missing.add(path);
+                root.missing.add(path, where());
             }
             return null;
         }
@@ -129,39 +133,42 @@ public final class TemplateData {
     }
 
     /**
-     * Records the sheet being filled, for strict mode's report of missing keys.
+     * Records the sheet being filled, for messages.
      *
      * @param sheetName the sheet's name
      */
     public void onSheet(String sheetName) {
-        if (root.missing != null) {
-            root.missing.sheet = sheetName;
-        }
+        root.place.sheet = sheetName;
     }
 
     /**
-     * Records the template cell being filled, for strict mode's report of missing keys.
+     * Records the template cell being filled, for messages.
      *
      * @param row    zero-based row, or -1 for a header or footer
      * @param column zero-based column
      */
     public void at(int row, int column) {
-        if (root.missing != null) {
-            root.missing.row = row;
-            root.missing.column = column;
-            root.missing.position = null;
-        }
+        root.place.row = row;
+        root.place.column = column;
+        root.place.position = null;
     }
 
     /**
-     * Records the place in a text template being filled, for strict mode's report of missing keys.
+     * Records the place in a text template being filled, for messages.
      *
      * @param position the place, such as {@code line 4}
      */
     public void at(String position) {
-        if (root.missing != null) {
-            root.missing.position = position;
-        }
+        root.place.position = position;
+    }
+
+    /**
+     * Describes the place last given to {@code onSheet} and {@code at}.
+     *
+     * @return the place, such as {@code Data!B5}, {@code Data header/footer} or {@code line 4}
+     */
+    public String where() {
+        return root.place.describe();
     }
 
     /**
@@ -207,28 +214,28 @@ public final class TemplateData {
     /** The missing keys of one render, in the order found, each with the first template position using it. */
     private static final class MissingKeys {
         private final Map<String, String> found = new LinkedHashMap<>();
+
+        /** Records a missing path at a place, unless it was recorded before. */
+        void add(String path, String where) {
+            found.putIfAbsent(path, where);
+        }
+    }
+
+    /** The place in the template being filled: a sheet's cell or header and footer, or a place in a text template. */
+    private static final class Place {
         private String sheet;
         private int row = -1;
         private int column = -1;
         /** A place in a text template; when set, it is used instead of the sheet and cell. */
         private String position;
 
-        /** Records a missing path at the current position, unless it was recorded before. */
-        void add(String path) {
-            if (found.containsKey(path)) {
-                return;
-            }
+        /** Describes the place. */
+        String describe() {
             if (position != null) {
-                found.put(path, position);
-                return;
+                return position;
             }
             String where = sheet == null ? "?" : sheet;
-            if (row < 0) {
-                where += " header/footer";
-            } else {
-                where += "!" + CellReference.convertNumToColString(column) + (row + 1);
-            }
-            found.put(path, where);
+            return row < 0 ? where + " header/footer" : where + "!" + CellReference.convertNumToColString(column) + (row + 1);
         }
     }
 

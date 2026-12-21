@@ -2,6 +2,7 @@ package com.tx.template.excel.poi;
 
 import com.tx.template.data.TemplateData;
 import com.tx.template.data.TemplateDates;
+import com.tx.template.data.ValueFormats;
 import com.tx.template.exception.TemplateException;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -16,19 +17,26 @@ import java.util.regex.Pattern;
 
 /**
  * Fills placeholders in cells and text. A cell that is exactly one placeholder gets a typed value that suits the
- * cell's format; text around placeholders is filled as a string.
+ * cell's format; text around placeholders is filled as a string. A placeholder with a format, such as
+ * {@code {{AMOUNT:#,##0.00}}}, always becomes text in that format.
  */
 public final class PlaceholderRenderer {
 
     private static final Pattern PLACEHOLDER = Pattern.compile(
-            "\\{\\{\\s*((?:@root\\.)?[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)\\s*}}");
+            "\\{\\{\\s*((?:@root\\.)?[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)\\s*(?::([^{}]*))?}}");
 
     private PlaceholderRenderer() {
     }
 
-    /** Returns a matcher that finds the placeholders in text. */
+    /** Returns a matcher that finds the placeholders in text: group 1 is the path, {@link #format} the format. */
     static Matcher placeholders(String text) {
         return PLACEHOLDER.matcher(text);
+    }
+
+    /** Returns the format of the placeholder a matcher found, or {@code null} for none. */
+    static String format(Matcher placeholder) {
+        String format = placeholder.group(2);
+        return format == null ? null : format.strip();
     }
 
     /**
@@ -120,7 +128,7 @@ public final class PlaceholderRenderer {
         StringBuilder out = new StringBuilder();
         while (matcher.find()) {
             Object value = data.get(matcher.group(1));
-            String replacement = text(value, data.dates());
+            String replacement = text(value, matcher.group(1), format(matcher), data);
             matcher.appendReplacement(out, Matcher.quoteReplacement(escape.apply(replacement)));
         }
         matcher.appendTail(out);
@@ -182,7 +190,15 @@ public final class PlaceholderRenderer {
         // A whole-cell placeholder keeps the cell's number or date format.
         Matcher single = PLACEHOLDER.matcher(text);
         if (single.matches()) {
-            writeValue(cell, data.get(single.group(1)), data.dates());
+            Object value = data.get(single.group(1));
+            String format = format(single);
+            if (format == null) {
+                writeValue(cell, value, data.dates());
+            } else if (value == null || TemplateData.isList(value)) {
+                cell.setBlank();
+            } else {
+                cell.setCellValue(text(value, single.group(1), format, data));
+            }
             return;
         }
         cell.setCellValue(replace(text, data));
@@ -204,6 +220,27 @@ public final class PlaceholderRenderer {
                 + " is not valid once its placeholders are filled: =" + formula
                 + " (placeholders become values: numbers, TRUE/FALSE, dates or quoted text, never references)",
                 cause);
+    }
+
+    /**
+     * Converts a placeholder's value to text: with its format, or as {@link #text(Object, TemplateDates)} does.
+     *
+     * @param value  the value; may be {@code null}
+     * @param path   the placeholder's path, for messages
+     * @param format the placeholder's format, or {@code null} for none
+     * @param data   the data, which knows the place being filled
+     * @return the text
+     * @throws TemplateException if the value is neither a number nor a date, or the format does not suit it
+     */
+    static String text(Object value, String path, String format, TemplateData data) {
+        if (format == null || value == null || TemplateData.isList(value)) {
+            return text(value, data.dates());
+        }
+        try {
+            return ValueFormats.format(value, format, data.dates());
+        } catch (IllegalArgumentException unsuitable) {
+            throw new TemplateException(data.where() + ", {{" + path + ":" + format + "}}: " + unsuitable.getMessage());
+        }
     }
 
     /** Converts a value to text: dates in the render's text format, decimals in full, lists and nulls empty. */

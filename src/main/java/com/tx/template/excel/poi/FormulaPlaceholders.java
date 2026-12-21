@@ -2,9 +2,12 @@ package com.tx.template.excel.poi;
 
 import com.tx.template.data.TemplateData;
 import com.tx.template.data.TemplateDates;
+import com.tx.template.exception.TemplateSyntaxException;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 
 /**
@@ -20,18 +23,33 @@ final class FormulaPlaceholders {
     }
 
     /**
-     * Replaces every placeholder in a formula with its value.
+     * A placeholder in a formula.
      *
-     * @param formula formula text with placeholders
-     * @param data    the values
-     * @return the formula with values in place of placeholders
+     * @param start  where it starts in the formula
+     * @param end    where it ends
+     * @param path   its data path
+     * @param format its format, or {@code null} for none
+     * @param quote  {@code "} inside a text literal, {@code '} inside a quoted sheet name, 0 outside quotes
      */
-    static String fill(String formula, TemplateData data) {
+    record Found(int start, int end, String path, String format, char quote) {
+
+        /** Returns the placeholder as written, such as {@code {{AMOUNT:0.00}}}. */
+        String text() {
+            return "{{" + path + (format == null ? "" : ":" + format) + "}}";
+        }
+    }
+
+    /**
+     * Finds the placeholders in a formula, each with the quotes it is in.
+     *
+     * @param formula formula text
+     * @return the placeholders in order
+     */
+    static List<Found> find(String formula) {
         Matcher matcher = PlaceholderRenderer.placeholders(formula);
-        StringBuilder out = new StringBuilder();
+        List<Found> found = new ArrayList<>();
         char quote = 0; // '"' inside a text literal, '\'' inside a quoted sheet name, 0 outside
         int scanned = 0;
-        int copied = 0;
         while (matcher.find()) {
             for (; scanned < matcher.start(); scanned++) {
                 char c = formula.charAt(scanned);
@@ -43,14 +61,45 @@ final class FormulaPlaceholders {
                 }
             }
             scanned = matcher.end();
-            out.append(formula, copied, matcher.start());
-            copied = matcher.end();
-            Object value = data.get(matcher.group(1));
-            if (quote == 0) {
+            found.add(new Found(matcher.start(), matcher.end(), matcher.group(1), PlaceholderRenderer.format(matcher), quote));
+        }
+        return found;
+    }
+
+    /**
+     * Returns the mistake of a formatted placeholder outside quotes, where its text would replace a value.
+     *
+     * @param placeholder the placeholder
+     * @return the mistake
+     */
+    static String formatOutsideQuotes(Found placeholder) {
+        return placeholder.text() + " has a format but is outside quotes in a formula, where a format would make the value"
+                + " text; put it inside quotes, as in \"" + placeholder.text() + "\", or leave the format out";
+    }
+
+    /**
+     * Replaces every placeholder in a formula with its value.
+     *
+     * @param formula formula text with placeholders
+     * @param data    the values
+     * @return the formula with values in place of placeholders
+     * @throws TemplateSyntaxException if a placeholder with a format is outside quotes
+     */
+    static String fill(String formula, TemplateData data) {
+        StringBuilder out = new StringBuilder();
+        int copied = 0;
+        for (Found placeholder : find(formula)) {
+            out.append(formula, copied, placeholder.start());
+            copied = placeholder.end();
+            Object value = data.get(placeholder.path());
+            if (placeholder.quote() == 0) {
+                if (placeholder.format() != null) {
+                    throw new TemplateSyntaxException(data.where() + ": " + formatOutsideQuotes(placeholder));
+                }
                 out.append(literal(value, data.dates()));
             } else {
-                String q = String.valueOf(quote);
-                out.append(PlaceholderRenderer.text(value, data.dates()).replace(q, q + q));
+                String q = String.valueOf(placeholder.quote());
+                out.append(PlaceholderRenderer.text(value, placeholder.path(), placeholder.format(), data).replace(q, q + q));
             }
         }
         out.append(formula, copied, formula.length());
