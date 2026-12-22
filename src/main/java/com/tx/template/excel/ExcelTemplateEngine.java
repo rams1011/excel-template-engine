@@ -5,8 +5,8 @@ import com.tx.template.data.TemplateData;
 import com.tx.template.exception.TemplateException;
 import com.tx.template.exception.TemplateSyntaxException;
 import com.tx.template.io.AtomicFiles;
-import com.tx.template.excel.poi.PlaceholderFormats;
 import com.tx.template.excel.poi.PlaceholderRenderer;
+import com.tx.template.excel.poi.TemplateProblems;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
@@ -155,7 +155,7 @@ public final class ExcelTemplateEngine {
         TemplateData context = new TemplateData(data, strict,
                 options == null ? ExcelTemplateOptions.defaults().dates() : options.dates());
         try (Workbook workbook = WorkbookFactory.create(template)) {
-            List<String> problems = PlaceholderFormats.problems(workbook);
+            List<String> problems = TemplateProblems.problems(workbook);
             if (!problems.isEmpty()) {
                 throw new TemplateSyntaxException(problems);
             }
@@ -177,19 +177,20 @@ public final class ExcelTemplateEngine {
     }
 
     /**
-     * Checks a template's placeholder formats, such as {@code {{DUE:dd/MM/yyyy}}}, without filling it. Rendering
-     * checks them too, before anything is filled; this finds the mistakes before the data is read.
+     * Finds a template's misspelt names, block markers and formats without filling it. Rendering checks them too,
+     * before anything is filled; this finds the mistakes before the data is read. Whether each {@code {{#each}}} has
+     * its {@code {{/each}}} is only checked when rendering.
      *
      * @param template the template; read but not closed
      * @return each mistake with its place, such as {@code Data!B5: ...}; empty when there are none
      * @throws TemplateException if the template cannot be read
      */
-    public static List<String> formatProblems(InputStream template) {
+    public static List<String> problems(InputStream template) {
         if (template == null) {
             throw new TemplateException("Excel template stream is required");
         }
         try (Workbook workbook = WorkbookFactory.create(template)) {
-            return PlaceholderFormats.problems(workbook);
+            return TemplateProblems.problems(workbook);
         } catch (IOException | RuntimeException unreadable) {
             throw new TemplateException("Failed to read Excel template: " + unreadable.getMessage(), unreadable);
         }

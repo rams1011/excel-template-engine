@@ -2,6 +2,7 @@ package com.tx.template.excel.poi;
 
 import com.tx.template.data.TemplateData;
 import com.tx.template.data.TemplateDates;
+import com.tx.template.data.TemplateSyntax;
 import com.tx.template.exception.TemplateSyntaxException;
 
 import java.math.BigDecimal;
@@ -46,7 +47,7 @@ final class FormulaPlaceholders {
      * @return the placeholders in order
      */
     static List<Found> find(String formula) {
-        Matcher matcher = PlaceholderRenderer.placeholders(formula);
+        Matcher matcher = TemplateSyntax.placeholders(formula);
         List<Found> found = new ArrayList<>();
         char quote = 0; // '"' inside a text literal, '\'' inside a quoted sheet name, 0 outside
         int scanned = 0;

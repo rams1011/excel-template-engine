@@ -1,7 +1,8 @@
 package com.tx.template.excel.block;
 
+import com.tx.template.data.TemplateSyntax;
+
 import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * A block command that fills a whole cell: {@code {{#each path}}}, {@code {{#if path}}}, {@code {{#unless path}}}
@@ -13,10 +14,6 @@ import java.util.regex.Pattern;
  * @param column zero-based column of the cell
  */
 public record TemplateMarker(Kind kind, String path, int row, int column) {
-
-    private static final Pattern OPEN = Pattern.compile(
-            "^\\{\\{\\s*#(each|if|unless)\\s+((?:@root\\.)?[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)\\s*}}$");
-    private static final Pattern CLOSE = Pattern.compile("^\\{\\{\\s*/(each|if|unless)\\s*}}$");
 
     /** The block commands, each as an open and a close marker. */
     public enum Kind {
@@ -72,8 +69,8 @@ public record TemplateMarker(Kind kind, String path, int row, int column) {
             return null;
         }
         String trimmed = text.trim();
-        Matcher open = OPEN.matcher(trimmed);
-        if (open.matches()) {
+        Matcher open = TemplateSyntax.openMarker(trimmed);
+        if (open.matches() && open.group(2) != null && TemplateSyntax.isPath(open.group(2))) {
             Kind kind = switch (open.group(1)) {
                 case "each" -> Kind.EACH_OPEN;
                 case "if" -> Kind.IF_OPEN;
@@ -81,7 +78,7 @@ public record TemplateMarker(Kind kind, String path, int row, int column) {
             };
             return new TemplateMarker(kind, open.group(2), row, column);
         }
-        Matcher close = CLOSE.matcher(trimmed);
+        Matcher close = TemplateSyntax.closeMarker(trimmed);
         if (close.matches()) {
             Kind kind = switch (close.group(1)) {
                 case "each" -> Kind.EACH_CLOSE;

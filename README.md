@@ -296,7 +296,7 @@ A date inside text (`YTD through {{YTD_END}}`) or in a Text cell is written as `
 - **The result is always text**, also alone in a cell, so it can't be summed and sorts as text. For a real number or date, leave the format out and format the cell in Excel.
 - In a formula a formatted placeholder must be **inside quotes**: outside them, `=SUM({{AMOUNT:0.00}}, 1)` would add text, so the template is refused.
 - `null` and lists stay empty. A format on any other value fails the render with its cell: `Data!B5, {{NAME:0.00}}: a format is only for numbers and dates`. So does a date format with hours on a date without a time.
-- Formats are checked before anything is filled; a misspelt one, such as `{{YTD_END:yyyy-ll}}`, is a `TemplateSyntaxException` with its cell. [`formatProblems`](#test-your-template) finds them without data.
+- Formats are checked before anything is filled; a misspelt one, such as `{{YTD_END:yyyy-ll}}`, is a `TemplateSyntaxException` with its cell. So is a misspelt name or marker, such as `{{1YEAR}}` or `{{#if}}`. [`problems`](#test-your-template) finds them all without data.
 
 ### 3.7 Print header and footer
 
@@ -441,10 +441,10 @@ void all7TemplateMatchesItsData() throws Exception {
 
 `cellText` returns a cell as displayed, or the formula itself for a formula cell. To check a formula's result, use POI's `FormulaEvaluator`.
 
-To check a template's [placeholder formats](#36-formats-numbers-and-dates) before you have the data, for example when it is deployed:
+To check a template's names, markers and [placeholder formats](#36-formats-numbers-and-dates) before you have the data, for example when it is deployed:
 
 ```java
-List<String> problems = ExcelTemplateEngine.formatProblems(Files.newInputStream(template));
+List<String> problems = ExcelTemplateEngine.problems(Files.newInputStream(template));
 // [NewSolutionData!A3: {{YTD_END:yyyy-ll}}: 'yyyy-ll' is neither a number format such as 0.00 nor a date format such as yyyy-MM-dd]
 ```
 
@@ -627,13 +627,14 @@ Only file names, counts, settings and times are logged, never a value from the d
 
 ## Troubleshooting
 
-Template errors are thrown as `TemplateException` (unchecked), with the cell or line where there is one. Mistakes in the template itself, whatever the data, are a `TemplateSyntaxException`: unclosed or overlapping blocks, placeholder formats, and in CSV templates every mistake its `problems()` lists.
+Template errors are thrown as `TemplateException` (unchecked), with the cell or line where there is one. Mistakes in the template itself, whatever the data, are a `TemplateSyntaxException`: unclosed or overlapping blocks, misspelt names, markers and formats, and in CSV templates every mistake its `problems()` lists.
 
 | What you see | Cause and fix |
 |---|---|
 | A cell is unexpectedly blank | The name isn't in the data. Render in [strict mode](#strict-mode) to see which one. |
-| `{{…}}` is still in the output | It isn't valid syntax: a space or hyphen in the name, or an expression. |
-| `{{#if …}}` is still in the output | The marker shares its cell with other text. Put it alone in a cell, on its own row. |
+| `'{{COMPANY CD}}' is not a placeholder` | A space or hyphen in the name, a name that starts with a digit, or an expression. In Excel, braces without a letter in the place of the name, such as `{{ 12:30 }}`, are ordinary text. |
+| `{{#if …}} must be alone in its cell` | The marker shares its cell with other text. Put it alone in a cell, on its own row. |
+| `has a {{ without its }}` | The placeholder isn't closed, or only with one `}`. |
 | `Unclosed {{#each}} at A5` | The closing marker is missing, or shares a row with another marker. Only the first marker in a row counts. |
 | `Unbalanced {{#if}} at A5 closed by {{/each}} at A9` | Blocks overlap. Close the inner block first. |
 | Excel won't accept a formula containing `{{…}}` | The placeholder is outside quotes. Put the value in its own cell and [refer to that cell](#35-formulas). |
@@ -660,14 +661,16 @@ Template errors are thrown as `TemplateException` (unchecked), with the cell or 
 
 | Class | Package | Use |
 |---|---|---|
-| `ExcelTemplateEngine` | `com.tx.template.excel` | `render(...)` fills a template; `formatProblems(...)` checks its formats; `cellText(...)` helps in tests |
+| `ExcelTemplateEngine` | `com.tx.template.excel` | `render(...)` fills a template; `problems(...)` finds misspelt names, markers and formats; `cellText(...)` helps in tests |
 | `ExcelTemplateOptions` | `com.tx.template.excel` | settings for a render |
 | `ExcelTemplateFactory`, `ExcelTemplateLayout` | `com.tx.template.excel.factory` | create a template, or read data, from a filled sample |
 | `CsvTemplateEngine` | `com.tx.template.csv` | `render(...)` fills a CSV template |
 | `CsvTemplateOptions` | `com.tx.template.csv` | delimiter, charset and the other settings for a render |
 | `CsvTemplate` | `com.tx.template.csv` | reads a CSV template: its mistakes and the names it uses |
+| `CsvTable` | `com.tx.template.csv` | `write(...)` writes rows as a CSV file, without a template |
 | `CsvValues` | `com.tx.template.csv` | how values become field text |
 | `ValueFormats` | `com.tx.template.data` | the number and date formats of `{{name:format}}`, and their checks |
+| `TemplateDates` | `com.tx.template.data` | which Java types are dates, how ISO text is read as one, and the default date formats |
 | `TemplateException` | `com.tx.template.exception` | template and file errors |
 | `TemplateSyntaxException` | `com.tx.template.exception` | mistakes in the template itself, each with its place |
 | `MissingTemplateDataException` | `com.tx.template.exception` | strict mode: the missing names and their cells or lines |

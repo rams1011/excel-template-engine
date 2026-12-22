@@ -1,5 +1,6 @@
 package com.tx.template.csv;
 
+import com.tx.template.data.TemplateSyntax;
 import com.tx.template.data.ValueFormats;
 
 import java.util.ArrayDeque;
@@ -17,12 +18,7 @@ import java.util.regex.Pattern;
  */
 public final class CsvTemplate {
 
-    private static final String PATH = "(?:@root\\.)?[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*";
-    private static final Pattern PATH_PATTERN = Pattern.compile(PATH);
-    private static final Pattern OPEN = Pattern.compile("\\{\\{\\s*#(each|if|unless)(?:\\s+([^{}]*?))?\\s*}}");
-    private static final Pattern CLOSE = Pattern.compile("\\{\\{\\s*/(each|if|unless)\\s*}}");
     private static final Pattern MARKER = Pattern.compile("\\{\\{\\s*[#/]");
-    private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{([^{}]*)}}");
 
     /** What a block does with its lines. */
     public enum Kind {
@@ -220,20 +216,19 @@ public final class CsvTemplate {
         /** Parses one line: an open marker, a close marker or a line of fields. */
         private void parseLine(int number, String line) {
             String trimmed = line.strip();
-            Matcher opening = OPEN.matcher(trimmed);
+            Matcher opening = TemplateSyntax.openMarker(trimmed);
             if (opening.matches()) {
                 Kind kind = Kind.valueOf(opening.group(1).toUpperCase(Locale.ROOT));
                 String path = opening.group(2) == null ? "" : opening.group(2);
-                if (!PATH_PATTERN.matcher(path).matches()) {
-                    problems.add("line " + number + ": {{#" + kind.word() + (path.isEmpty() ? "" : " " + path)
-                            + "}} needs a name such as dwp, dwp.surcharge or @root.dwp");
+                if (!TemplateSyntax.isPath(path)) {
+                    problems.add("line " + number + ": " + TemplateSyntax.needsName(kind.word(), path));
                 } else {
                     uses.add(new Use(number, kind, path, null, eachPaths()));
                 }
                 open.push(new OpenBlock(kind, path, number));
                 return;
             }
-            Matcher closing = CLOSE.matcher(trimmed);
+            Matcher closing = TemplateSyntax.closeMarker(trimmed);
             if (closing.matches()) {
                 Kind kind = Kind.valueOf(closing.group(1).toUpperCase(Locale.ROOT));
                 if (open.isEmpty()) {
@@ -330,7 +325,7 @@ public final class CsvTemplate {
             boolean quoted = text.startsWith("\"");
             String content = quoted ? text.substring(1, text.length() - 1).replace("\"\"", "\"") : text;
             List<Field> pieces = new ArrayList<>();
-            Matcher matcher = PLACEHOLDER.matcher(content);
+            Matcher matcher = TemplateSyntax.braces(content);
             int end = 0;
             while (matcher.find()) {
                 addText(number, text, content.substring(end, matcher.start()), pieces);
@@ -356,10 +351,9 @@ public final class CsvTemplate {
         private Field placeholder(int number, String text, String inside) {
             int colon = inside.indexOf(':');
             String path = (colon < 0 ? inside : inside.substring(0, colon)).strip();
-            String format = colon < 0 ? null : inside.substring(colon + 1);
-            if (!PATH_PATTERN.matcher(path).matches() || format != null && format.isBlank()) {
-                problems.add("line " + number + ": '" + text + "' is not a placeholder; write {{name}}, {{list.field}}"
-                        + " or {{name:format}}");
+            String format = colon < 0 ? null : inside.substring(colon + 1).strip();
+            if (!TemplateSyntax.isPath(path) || format != null && format.isEmpty()) {
+                problems.add("line " + number + ": " + TemplateSyntax.notAPlaceholder(text));
                 return new Text(text);
             }
             Placeholder placeholder = new Placeholder(path, format);
