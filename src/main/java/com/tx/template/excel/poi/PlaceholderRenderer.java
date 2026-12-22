@@ -2,6 +2,7 @@ package com.tx.template.excel.poi;
 
 import com.tx.template.data.TemplateData;
 import com.tx.template.data.TemplateDates;
+import com.tx.template.data.TemplateSyntax;
 import com.tx.template.data.ValueFormats;
 import com.tx.template.exception.TemplateException;
 import org.apache.poi.ss.usermodel.Cell;
@@ -13,7 +14,6 @@ import org.apache.poi.ss.util.CellReference;
 
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Fills placeholders in cells and text. A cell that is exactly one placeholder gets a typed value that suits the
@@ -22,15 +22,7 @@ import java.util.regex.Pattern;
  */
 public final class PlaceholderRenderer {
 
-    private static final Pattern PLACEHOLDER = Pattern.compile(
-            "\\{\\{\\s*((?:@root\\.)?[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)\\s*(?::([^{}]*))?}}");
-
     private PlaceholderRenderer() {
-    }
-
-    /** Returns a matcher that finds the placeholders in text: group 1 is the path, {@link #format} the format. */
-    static Matcher placeholders(String text) {
-        return PLACEHOLDER.matcher(text);
     }
 
     /** Returns the format of the placeholder a matcher found, or {@code null} for none. */
@@ -85,7 +77,7 @@ public final class PlaceholderRenderer {
             if (text == null || !text.contains("{{")) {
                 continue;
             }
-            Matcher matcher = PLACEHOLDER.matcher(text);
+            Matcher matcher = TemplateSyntax.placeholders(text);
             while (matcher.find()) {
                 String key = data.tableKey(matcher.group(1));
                 if (key != null) {
@@ -124,7 +116,7 @@ public final class PlaceholderRenderer {
         if (text == null || text.isEmpty() || !text.contains("{{")) {
             return text;
         }
-        Matcher matcher = PLACEHOLDER.matcher(text);
+        Matcher matcher = TemplateSyntax.placeholders(text);
         StringBuilder out = new StringBuilder();
         while (matcher.find()) {
             Object value = data.get(matcher.group(1));
@@ -188,7 +180,7 @@ public final class PlaceholderRenderer {
             return;
         }
         // A whole-cell placeholder keeps the cell's number or date format.
-        Matcher single = PLACEHOLDER.matcher(text);
+        Matcher single = TemplateSyntax.placeholders(text);
         if (single.matches()) {
             Object value = data.get(single.group(1));
             String format = format(single);

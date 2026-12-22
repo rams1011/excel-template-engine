@@ -10,6 +10,8 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
@@ -86,7 +88,7 @@ class ExcelTemplateFormatTest {
         template.getSheetAt(0).getHeader().setLeft("{{YTD_END:qqq-pp}}");
         byte[] bytes = All7.bytes(template);
 
-        List<String> problems = ExcelTemplateEngine.formatProblems(new ByteArrayInputStream(bytes));
+        List<String> problems = ExcelTemplateEngine.problems(new ByteArrayInputStream(bytes));
         assertEquals(4, problems.size(), problems.toString());
         assertTrue(problems.get(0).startsWith(All7.SHEET + " header/footer: {{YTD_END:qqq-pp}}: 'qqq-pp' is neither"),
                 problems.get(0));
@@ -124,10 +126,37 @@ class ExcelTemplateFormatTest {
     }
 
     @Test
-    void textThatOnlyLooksLikeAFormattedPlaceholderIsNotOne() throws Exception {
-        try (Workbook out = All7.render(All7.workbook("A3", "Time {{ 12:30 }} and {{#each}}x"), All7.data())) {
-            assertEquals("Time {{ 12:30 }} and {{#each}}x", out.getSheetAt(0).getRow(2).getCell(0).getStringCellValue());
+    void bracesWithoutANameAreText() throws Exception {
+        try (Workbook out = All7.render(All7.workbook("A3", "Time {{ 12:30 }}, {{}} and {x}"), All7.data())) {
+            assertEquals("Time {{ 12:30 }}, {{}} and {x}", out.getSheetAt(0).getRow(2).getCell(0).getStringCellValue());
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "Year {{1YEAR}}           | '{{1YEAR}}' is not a placeholder; write {{name}}, {{list.field}} or {{name:format}}",
+            "{{COMPANY CD}}           | '{{COMPANY CD}}' is not a placeholder; write {{name}}, {{list.field}} or {{name:format}}",
+            "{{COMPANY-CD:0}}         | '{{COMPANY-CD:0}}' is not a placeholder; write {{name}}, {{list.field}} or {{name:format}}",
+            "Year {{REPORT_YEAR       | 'Year {{REPORT_YEAR' has a {{ without its }}",
+            "Year {{REPORT_YEAR}      | 'Year {{REPORT_YEAR}' has a {{ without its }}",
+            "{{#if}}                  | {{#if}} needs a name such as dwp, dwp.surcharge or @root.dwp",
+            "{{#each 1dwp}}           | {{#each 1dwp}} needs a name such as dwp, dwp.surcharge or @root.dwp",
+            "{{#foreach dwp}}         | '{{#foreach dwp}}' is not a block marker; write {{#each list}}, {{#if name}} or {{#unless name}}, and {{/each}}, {{/if}} or {{/unless}}",
+            "x {{#if REPORT_YEAR}}    | {{#if REPORT_YEAR}} must be alone in its cell",
+            "{{/if}} x                | {{/if}} must be alone in its cell"}, quoteCharacter = '`')
+    void whatLooksLikeAMisspeltPlaceholderOrMarkerIsRefused(String text, String problem) {
+        TemplateSyntaxException error = assertThrows(TemplateSyntaxException.class,
+                () -> All7.render(All7.workbook("A3", text), All7.data()));
+        assertEquals(List.of(All7.SHEET + "!A3: " + problem), error.problems());
+    }
+
+    @Test
+    void misspeltNamesInFormulasAndHeadersAreRefusedToo() {
+        XSSFWorkbook template = All7.workbook("F4", "=\"As of {{1YEAR}}\"");
+        template.getSheetAt(0).getHeader().setLeft("{{#if REPORT_YEAR}}");
+        List<String> problems = ExcelTemplateEngine.problems(new ByteArrayInputStream(All7.bytes(template)));
+        assertEquals(List.of(All7.SHEET + " header/footer: {{#if REPORT_YEAR}} must be alone in its cell",
+                All7.SHEET + "!F4: '{{1YEAR}}' is not a placeholder; write {{name}}, {{list.field}} or {{name:format}}"), problems);
     }
 
     private static String text(Cell cell) {

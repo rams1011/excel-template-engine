@@ -103,6 +103,11 @@ class CsvTemplateEngineTest {
     }
 
     @Test
+    void spacesAroundAFormatDoNotCount() {
+        assertEquals("2026,10/31/2026\n", fill("{{ REPORT_YEAR : 0 }},{{YTD_END: MM/dd/yyyy }}", LF));
+    }
+
+    @Test
     void quotesAroundAFieldStay() {
         data.put("CODE", "01");
         data.put("NAME", "Smith, \"Al\"");

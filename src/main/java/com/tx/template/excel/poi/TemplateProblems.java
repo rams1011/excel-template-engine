@@ -1,5 +1,6 @@
 package com.tx.template.excel.poi;
 
+import com.tx.template.data.TemplateSyntax;
 import com.tx.template.data.ValueFormats;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
@@ -15,14 +16,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 
-/** Finds the mistakes in a workbook's placeholder formats, such as {@code {{DUE:dd/MM/yyy}}}, before anything is filled. */
-public final class PlaceholderFormats {
+/**
+ * Finds a workbook's misspelt names, markers and formats, such as {@code {{1YEAR}}} and {@code {{DUE:yyyy-ll}}}, before
+ * anything is filled. Whether the markers pair up is checked when the rows are read.
+ */
+public final class TemplateProblems {
 
-    private PlaceholderFormats() {
+    private TemplateProblems() {
     }
 
     /**
-     * Checks the format of every placeholder in the cells, print headers and footers of a workbook.
+     * Checks the placeholders and markers in the cells, print headers and footers of a workbook.
      *
      * @param workbook the template
      * @return each mistake with its place, such as {@code Data!B5: ...}; empty when there are none
@@ -31,7 +35,7 @@ public final class PlaceholderFormats {
         List<String> problems = new ArrayList<>();
         for (Sheet sheet : workbook) {
             for (String text : headersAndFooters(sheet)) {
-                checkText(text, sheet.getSheetName() + " header/footer", problems);
+                checkText(text, false, sheet.getSheetName() + " header/footer", problems);
             }
             for (Row row : sheet) {
                 for (Cell cell : row) {
@@ -39,7 +43,7 @@ public final class PlaceholderFormats {
                     if (cell.getCellType() == CellType.FORMULA) {
                         checkFormula(cell.getCellFormula(), where, problems);
                     } else if (cell.getCellType() == CellType.STRING) {
-                        checkText(cell.getStringCellValue(), where, problems);
+                        checkText(cell.getStringCellValue(), true, where, problems);
                     }
                 }
             }
@@ -47,22 +51,24 @@ public final class PlaceholderFormats {
         return problems;
     }
 
-    /** Checks the formats of the placeholders in text. */
-    private static void checkText(String text, String where, List<String> problems) {
+    /** Checks the placeholders and markers in text; only a cell may hold a marker. */
+    private static void checkText(String text, boolean inCell, String where, List<String> problems) {
         if (text == null || !text.contains("{{")) {
             return;
         }
-        Matcher placeholder = PlaceholderRenderer.placeholders(text);
+        TemplateSyntax.mistakes(text, inCell).forEach(mistake -> problems.add(where + ": " + mistake));
+        Matcher placeholder = TemplateSyntax.placeholders(text);
         while (placeholder.find()) {
             check(placeholder.group(1), PlaceholderRenderer.format(placeholder), where, problems);
         }
     }
 
-    /** Checks the formats of the placeholders in a formula, which must be inside quotes. */
+    /** Checks the placeholders in a formula, whose formats must be inside quotes. */
     private static void checkFormula(String formula, String where, List<String> problems) {
         if (!formula.contains("{{")) {
             return;
         }
+        TemplateSyntax.mistakes(formula, false).forEach(mistake -> problems.add(where + ": " + mistake));
         for (FormulaPlaceholders.Found placeholder : FormulaPlaceholders.find(formula)) {
             if (check(placeholder.path(), placeholder.format(), where, problems) && placeholder.quote() == 0) {
                 problems.add(where + ": " + FormulaPlaceholders.formatOutsideQuotes(placeholder));
